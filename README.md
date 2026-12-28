@@ -73,7 +73,7 @@ Quedan pendientes la sincronización sin conexión, la extracción estructurada 
 
 ## Importación de PDF
 
-En Recetas se selecciona un PDF local de hasta 20 MiB. El navegador extrae el texto y ejecuta OCR en español en las páginas con poco texto. El original se conserva en el bucket privado `household-documents` y puede reabrirse después desde una sesión del hogar; cada página se conserva como borrador para su revisión. Los borradores compartidos tienen un límite de 3 MiB para mantener las solicitudes dentro del tamaño admitido por el despliegue. Si el OCR produce demasiados datos, la importación se rechaza antes de subir el original. Las sugerencias de ingredientes y nutrientes pueden ser incompletas; se confirman durante la revisión.
+En Recetas se selecciona un PDF local de hasta 36 MiB. El navegador extrae el texto y ejecuta OCR en español en las páginas con poco texto. El original se conserva en el bucket privado `household-documents` y puede reabrirse después desde una sesión del hogar; cada página se conserva como borrador para su revisión. Los borradores compartidos tienen un límite de 3 MiB para mantener las solicitudes dentro del tamaño admitido por el despliegue. Si el OCR produce demasiados datos, la importación se rechaza antes de subir el original. Las sugerencias de ingredientes y nutrientes pueden ser incompletas; se confirman durante la revisión.
 
 ## Estados y biblioteca
 

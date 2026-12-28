@@ -74,6 +74,24 @@ test("el formulario de receta conserva la vitamina D vacía, acepta cero y recha
   assert.equal(calls[1].vitaminDMcg, 0);
 });
 
+test("el formulario de receta muestra cero en macros permitidos y descarta valores negativos", () => {
+  const calls = [];
+  const recipe = { name: "Solomillo", meal: "Comida", calories: 260, protein: 32, carbs: 0, fat: 0, notes: "", ingredients: [] };
+  render(React.createElement(RecipeEntryForm, { recipe, setRecipe: (next) => calls.push(next), products: [], selectedDraft: null, reviewConfirmed: false, setReviewConfirmed: () => {}, addRecipe: () => {} }));
+  const carbs = screen.getByLabelText(/Carbohidratos por ración/);
+  const fat = screen.getByLabelText(/Grasas por ración/);
+  const energy = screen.getByLabelText(/Energía por ración/);
+  assert.equal(carbs.value, "0");
+  assert.equal(fat.value, "0");
+  assert.equal(energy.value, "260");
+  fireEvent.change(carbs, { target: { value: "-5" } });
+  fireEvent.change(fat, { target: { value: "7" } });
+  fireEvent.change(energy, { target: { value: "" } });
+  assert.equal(calls[0].carbs, 0);
+  assert.equal(calls[1].fat, 7);
+  assert.equal(calls[2].calories, 0);
+});
+
 test("permite elegir una de varias alternativas compatibles de Mercadona", () => {
   const chosen = [];
   const recipe = { id: "r1", name: "Ensalada", ingredients: [{ name: "tomate", amount: 100, unit: "g", productOptions: [

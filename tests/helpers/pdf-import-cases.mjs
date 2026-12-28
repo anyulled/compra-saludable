@@ -40,7 +40,8 @@ test('valida extensión, tamaño y cabecera antes de procesar', async () => {
   await assert.rejects(validatePdfFile(new File([], 'vacío.pdf')), /contenido/);
   await assert.rejects(validatePdfFile(new File(['%PDF-1.7'], 'imagen.png')), /extensión/);
   await assert.rejects(validatePdfFile(new File(['no es PDF'], 'incorrecto.pdf')), /cabecera/);
-  await assert.rejects(validatePdfFile({ size: MAX_PDF_BYTES + 1 }), /20 MiB/);
+  assert.equal(MAX_PDF_BYTES, 36 * 1024 * 1024);
+  await assert.rejects(validatePdfFile({ size: MAX_PDF_BYTES + 1 }), /36 MiB/);
   await validatePdfFile(valid());
 });
 

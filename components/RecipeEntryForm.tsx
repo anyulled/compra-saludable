@@ -5,8 +5,18 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
-  return <Field label={label}><input type="number" min="0" value={value || ""} onChange={(event) => onChange(Number(event.target.value) || 0)} /></Field>;
+function fieldInputValue(value: number, allowZero?: boolean) {
+  if (allowZero) return Number.isFinite(value) ? value : "";
+  return value || "";
+}
+
+function parseNonNegativeNumber(raw: string) {
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function NumberField({ label, value, onChange, allowZero }: { label: string; value: number; onChange: (value: number) => void; allowZero?: boolean }) {
+  return <Field label={label}><input type="number" min="0" value={fieldInputValue(value, allowZero)} onChange={(event) => onChange(parseNonNegativeNumber(event.target.value))} /></Field>;
 }
 
 function changeVitaminD(raw: string, recipe: Recipe, setRecipe: (recipe: Recipe) => void) {
@@ -46,9 +56,9 @@ export default function RecipeEntryForm({ recipe, setRecipe, products, selectedD
         <Field label="Nombre"><input value={recipe.name} onChange={(event) => setRecipe({ ...recipe, name: event.target.value })} /></Field>
         <Field label="Comida"><select value={recipe.meal} onChange={(event) => setRecipe({ ...recipe, meal: event.target.value as Meal })}><option>Desayuno</option><option>Comida</option><option>Cena</option><option>Tentempié</option></select></Field>
         <NumberField label="Energía por ración (kcal)" value={recipe.calories} onChange={(value) => setRecipe({ ...recipe, calories: value })} />
-        <NumberField label="Proteínas por ración (g)" value={recipe.protein} onChange={(value) => setRecipe({ ...recipe, protein: value })} />
-        <NumberField label="Carbohidratos por ración (g)" value={recipe.carbs} onChange={(value) => setRecipe({ ...recipe, carbs: value })} />
-        <NumberField label="Grasas por ración (g)" value={recipe.fat} onChange={(value) => setRecipe({ ...recipe, fat: value })} />
+        <NumberField label="Proteínas por ración (g)" value={recipe.protein} allowZero onChange={(value) => setRecipe({ ...recipe, protein: value })} />
+        <NumberField label="Carbohidratos por ración (g)" value={recipe.carbs} allowZero onChange={(value) => setRecipe({ ...recipe, carbs: value })} />
+        <NumberField label="Grasas por ración (g)" value={recipe.fat} allowZero onChange={(value) => setRecipe({ ...recipe, fat: value })} />
         <Field label="Sodio por ración (mg)"><input type="number" min="0" value={recipe.sodiumMg ?? ""} onChange={(event) => setRecipe({ ...recipe, sodiumMg: event.target.value === "" ? undefined : Number(event.target.value) })} /></Field>
       </div>
       <p className="help">Usa sodio total de todos los ingredientes y la sal añadida, por ración. Un valor desconocido debe quedar vacío; 0 solo si se ha verificado. Si solo conoces la sal en gramos, 1 g de sal equivale aproximadamente a 400 mg de sodio.</p>
