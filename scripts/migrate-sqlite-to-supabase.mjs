@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
-import { MAX_WORKSPACE_BYTES } from "../lib/workspace-limits.mjs";
+import { MAX_PDF_BYTES, MAX_WORKSPACE_BYTES } from "../lib/workspace-limits.mjs";
 
 const sourcePathValue = process.env.MESA_LEGACY_DB_PATH;
 if (!sourcePathValue) {
@@ -56,8 +56,8 @@ function validateLegacyDocument(row) {
     throw new Error("Un documento de origen no está identificado como PDF.");
   }
   const bytes = Buffer.from(row.bytes);
-  if (bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-    throw new Error("Un PDF de origen está vacío o supera el límite privado de 20 MiB.");
+  if (bytes.length === 0 || bytes.length > MAX_PDF_BYTES) {
+    throw new Error("Un PDF de origen está vacío o supera el límite privado de 36 MiB.");
   }
   if (!bytes.subarray(0, 1024).includes(Buffer.from("%PDF-"))) {
     throw new Error("Un documento de origen no contiene una cabecera PDF válida.");

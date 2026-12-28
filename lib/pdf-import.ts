@@ -1,10 +1,11 @@
 import type { RecipeDraft } from "./types";
+import { MAX_PDF_BYTES } from "./workspace-limits.mjs";
 
-export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+export { MAX_PDF_BYTES };
 
 export async function validatePdfFile(file: File) {
   if (!file.size || file.size > MAX_PDF_BYTES)
-    throw new Error("El PDF debe tener contenido y no superar 20 MiB.");
+    throw new Error("El PDF debe tener contenido y no superar 36 MiB.");
   if (!file.name.toLowerCase().endsWith(".pdf"))
     throw new Error("Selecciona un archivo PDF con extensión .pdf.");
   const prefix = new Uint8Array(await file.slice(0, 1024).arrayBuffer());

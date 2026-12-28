@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   fitsWorkspaceLimit,
   jsonByteLength,
+  MAX_PDF_BYTES,
   MAX_WORKSPACE_BYTES,
   canStartWorkspaceWrite,
 } from "../lib/workspace-limits.mjs";
@@ -30,4 +31,8 @@ test("workspace writes reject overlapping saves and local edits in flight", () =
   assert.equal(canStartWorkspaceWrite({ ...idle, running: true }), false);
   assert.equal(canStartWorkspaceWrite({ ...idle, current: "local-edit" }), false);
   assert.equal(canStartWorkspaceWrite({ ...idle, blocked: true }), false);
+});
+
+test("PDF upload cap matches 36 MiB", () => {
+  assert.equal(MAX_PDF_BYTES, 36 * 1024 * 1024);
 });

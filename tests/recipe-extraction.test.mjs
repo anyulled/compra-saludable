@@ -165,3 +165,17 @@ Sal y pimienta al gusto
   assert.equal(aguacate.amount, 38); // Math.round(75 / 2) = 38
   assert.equal(aguacate.unit, "g");
 });
+
+test("limpia la marca de agua final RECETAS en el título", () => {
+  const airFryerPage = `MEDALLONES DE SOLOMILLO CON ROMERO RECETAS
+SIGLO XXI
+Información nutricional por ración:
+Calorías: 260 kcal | Proteína: 32 g |
+Grasas: 14 g | Carbohidratos: 0 g
+2 medallones de solomillo de ternera (150 g cada uno)
+1. Secar los medallones.`;
+  const r = extractRecipe(airFryerPage);
+  assert.equal(r.title, "MEDALLONES DE SOLOMILLO CON ROMERO");
+  assert.equal(r.nutrition.protein, 32);
+  assert.equal(r.nutrition.carbs, 0);
+});
