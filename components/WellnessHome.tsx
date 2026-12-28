@@ -1,30 +1,29 @@
 "use client";
 import Image from "next/image";
 import {
-  Activity,
   ArrowRight,
-  BookOpen,
-  Calculator,
+  CalendarDays,
+  ChefHat,
   Check,
   Droplets,
   Heart,
-  Scale,
-  ShoppingBasket,
-  Sparkles,
   Sprout,
   Users,
   Wheat,
 } from "lucide-react";
+import { profileObjectivesComplete } from "../lib/dashboard-state.mjs";
+import type { State } from "../lib/types";
 
-type Destination = "Perfiles" | "Recetas" | "Menú" | "Biblioteca";
-type Props = { navigate: (destination: Destination) => void };
+type Destination = "Perfiles" | "Recetas" | "Menú" | "Biblioteca" | "Compra";
+type Props = { navigate: (destination: Destination) => void; data?: State };
+
 const evidence = [
   {
     icon: Heart,
     color: "salmon",
     tag: "SALUD HEPÁTICA",
     title: "Un progreso gradual",
-    body: "Si hay sobrepeso u obesidad, una pérdida gradual del 3–5 % del peso corporal puede reducir la grasa del hígado; puede ser necesario perder entre un 7–10 % para reducir inflamación o fibrosis. El objetivo y el ritmo deben acordarse individualmente; perder peso rápidamente puede ser perjudicial.",
+    body: "Si hay sobrepeso u obesidad, una pérdida gradual del 3–5 % del peso corporal puede reducir la grasa del hígado; el objetivo y el ritmo deben acordarse individualmente.",
     source: "NIDDK · tratamiento del hígado graso",
     url: "https://www.niddk.nih.gov/health-information/liver-disease/nafld-nash/treatment",
   },
@@ -33,7 +32,7 @@ const evidence = [
     color: "sage",
     tag: "SALUD METABÓLICA",
     title: "La calidad también cuenta",
-    body: "Las verduras, legumbres y cereales integrales aportan fibra. No existe un reparto ideal de carbohidratos, proteínas y grasas para todas las personas con diabetes o riesgo de desarrollarla.",
+    body: "Las verduras, legumbres y cereales integrales aportan fibra. No existe un reparto ideal único para todas las personas.",
     source: "ADA · consenso de nutrición",
     url: "https://diabetesjournals.org/care/article/42/5/731/40480/Nutrition-Therapy-for-Adults-With-Diabetes-or",
   },
@@ -42,7 +41,7 @@ const evidence = [
     color: "butter",
     tag: "MENOS SODIO",
     title: "Una referencia, no una garantía",
-    body: "La OMS recomienda en adultos menos de 2.000 mg de sodio al día, contando todos los alimentos; equivale a menos de 5 g de sal. Un gramo de sal contiene aproximadamente 400 mg de sodio.",
+    body: "La OMS recomienda en adultos menos de 2.000 mg de sodio al día, contando todos los alimentos.",
     source: "OMS · reducción de sodio",
     url: "https://www.who.int/news-room/fact-sheets/detail/sodium-reduction",
   },
@@ -51,44 +50,45 @@ const evidence = [
     color: "lavender",
     tag: "MENOPAUSIA Y HUESOS",
     title: "Cuidar la salud ósea",
-    body: "Una alimentación equilibrada que incluya fuentes de calcio, junto con actividad física de fuerza y con apoyo de peso, contribuye al cuidado de los huesos. Las necesidades personales deben revisarse individualmente.",
+    body: "Una alimentación equilibrada con fuentes de calcio, junto con actividad física de fuerza, contribuye al cuidado de los huesos.",
     source: "NHS · menopausia y bienestar",
     url: "https://www.nhs.uk/conditions/menopause-and-perimenopause/things-you-can-do/",
   },
 ];
-const ideas = [
-  {
-    num: "01",
-    title: "Calidad nutricional y fibra",
-    body: "Registrar fibra, grasas saturadas y azúcares libres y, si lo acordáis, fijar límites diarios por persona.",
-    needs: "Disponible con datos y objetivos revisados.",
-  },
-  {
-    num: "02",
-    title: "Salud ósea",
-    body: "Registrar calcio y vitamina D por receta y activar límites personales cuando contéis con objetivos revisados.",
-    needs: "Disponible con datos por ración y objetivos personales.",
-  },
-  {
-    num: "03",
-    title: "Variedad y preferencias",
-    body: "Fijar un máximo de repeticiones y mínimos semanales de recetas por grupo, además de tener en cuenta vuestras valoraciones.",
-    needs: "Disponible mediante clasificación manual.",
-  },
-  {
-    num: "04",
-    title: "Despensa y desperdicio",
-    body: "Estimar sobrantes y registrar la fecha de caducidad de las existencias de casa para planificar su uso.",
-    needs: "Disponible; la conservación de las compras sigue pendiente.",
-  },
-  {
-    num: "05",
-    title: "Seguimiento compartido",
-    body: "Contrastar objetivos con evolución y adherencia a lo largo del tiempo, evitando interpretar cambios a corto plazo como resultados clínicos.",
-    needs: "Requiere almacenamiento privado y validación profesional.",
-  },
-];
-export default function WellnessHome({ navigate }: Props) {
+
+function ReadinessStrip({ data, navigate }: { data?: State; navigate: Props["navigate"] }) {
+  const profilesReady = Boolean(data && data.profiles.every(profileObjectivesComplete));
+  const recipesCount = data?.recipes.length ?? 0;
+  const planCount = data?.plan.length ?? 0;
+  return (
+    <section className="status-grid" aria-label="Resumen de vuestra mesa">
+      <article className="status-card">
+        <span className="status-icon"><Users size={18} /></span>
+        <small>01 · PERFILES</small>
+        <h3>{profilesReady ? "Objetivos listos" : "Faltan objetivos"}</h3>
+        <p>{profilesReady ? "Los dos perfiles están preparados." : "Configurad edad, peso y objetivos diarios."}</p>
+        <button className="secondary" onClick={() => navigate("Perfiles")}>Revisar perfiles <ArrowRight size={14} /></button>
+      </article>
+      <article className="status-card">
+        <span className="status-icon"><ChefHat size={18} /></span>
+        <small>02 · RECETARIO</small>
+        <h3>{recipesCount > 0 ? `${recipesCount} recetas listas` : "Sin recetas aún"}</h3>
+        <p>{recipesCount > 0 ? "Ya podéis armar un menú con vuestras recetas." : "Añadid o importad recetas para empezar."}</p>
+        <button className="secondary" onClick={() => navigate("Recetas")}>Preparar recetas <ArrowRight size={14} /></button>
+      </article>
+      <article className="status-card">
+        <span className="status-icon"><CalendarDays size={18} /></span>
+        <small>03 · MENÚ Y COMPRA</small>
+        <h3>{planCount > 0 ? "Menú creado" : "Por generar"}</h3>
+        <p>{planCount > 0 ? "Revisad los platos y confirmad la lista." : "Generad 14 días de comidas en un clic."}</p>
+        <button className="primary" onClick={() => navigate("Menú")}>Explorar el menú <ArrowRight size={14} /></button>
+      </article>
+    </section>
+  );
+}
+
+export default function WellnessHome({ navigate, data }: Props) {
+  const readyForMenu = Boolean(data && data.profiles.every(profileObjectivesComplete) && data.recipes.length > 0);
   return (
     <div className="wellness-home">
       <section className="wellness-hero">
@@ -106,12 +106,20 @@ export default function WellnessHome({ navigate }: Props) {
             dos personas que se sientan a la mesa.
           </p>
           <div className="wellness-actions">
-            <button className="primary" onClick={() => navigate("Perfiles")}>
-              Preparar mis perfiles <ArrowRight size={16} />
-            </button>
-            <a href="#criterios" className="wellness-link">
-              Ver los criterios <span>↘</span>
-            </a>
+            {readyForMenu ? (
+              <button className="primary" onClick={() => navigate("Menú")}>
+                Ir a mi menú <ArrowRight size={16} />
+              </button>
+            ) : (
+              <button className="primary" onClick={() => navigate("Perfiles")}>
+                Preparar mis perfiles <ArrowRight size={16} />
+              </button>
+            )}
+            {readyForMenu && (
+              <button className="secondary" onClick={() => navigate("Perfiles")}>
+                Preparar mis perfiles
+              </button>
+            )}
           </div>
         </div>
         <div className="wellness-hero-art">
@@ -129,153 +137,38 @@ export default function WellnessHome({ navigate }: Props) {
           <span>03 — COMPRA CON SENTIDO</span>
         </div>
       </section>
-      <section className="wellness-section" id="criterios">
-        <div className="wellness-section-top">
-          <div>
-            <span className="wellness-label">01 / LO QUE HEMOS CONSULTADO</span>
-            <h2>
-              La salud, en el centro <em>de la mesa.</em>
-            </h2>
+
+      <ReadinessStrip data={data} navigate={navigate} />
+
+      <details className="disclosure-card">
+        <summary>Ver criterios de salud y cómo funciona Mesa</summary>
+        <div className="disclosure-body">
+          <div className="evidence-grid">
+            {evidence.map((item) => {
+              const Icon = item.icon;
+              return (
+                <article className="evidence-card" key={item.tag}>
+                  <div className={`wellness-icon ${item.color}`}>
+                    <Icon size={19} />
+                  </div>
+                  <div className="evidence-tag">{item.tag}</div>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {item.source} <span aria-hidden="true">↗</span>
+                  </a>
+                </article>
+              );
+            })}
           </div>
-          <p>
-            Ideas respaldadas por fuentes sanitarias, para orientar la
-            conversación y revisar el plan.
-          </p>
-        </div>
-        <div className="evidence-grid">
-          {evidence.map((item) => {
-            const Icon = item.icon;
-            return (
-              <article className="evidence-card" key={item.tag}>
-                <div className={`wellness-icon ${item.color}`}>
-                  <Icon size={19} />
-                </div>
-                <div className="evidence-tag">{item.tag}</div>
-                <h3>{item.title}</h3>
-                <p>{item.body}</p>
-                <a href={item.url} target="_blank" rel="noreferrer">
-                  {item.source} <span aria-hidden="true">↗</span>
-                </a>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-      <section className="wellness-section">
-        <div className="wellness-section-top">
-          <div>
-            <span className="wellness-label">02 / CÓMO FUNCIONA HOY</span>
-            <h2>
-              Del objetivo <em>al plato.</em>
-            </h2>
+          <div className="honesty-strip">
+            <Check size={17} />
+            <p>
+              Las alergias todavía no se comprueban automáticamente y las recetas sin sodio conocido quedan fuera del cálculo.
+            </p>
           </div>
-          <p>
-            El cálculo combina vuestras decisiones con las recetas que habéis
-            revisado.
-          </p>
         </div>
-        <div className="how-grid">
-          <article>
-            <div className="how-number">01</div>
-            <div className="how-icon">
-              <Users size={19} />
-            </div>
-            <h3>Dos perfiles</h3>
-            <p>
-              Edad, peso, altura y actividad permiten estimar el mantenimiento.
-              Cuando se cumplen las condiciones de seguridad, la app propone
-              restar un 10 % del mantenimiento estimado y usar un reparto
-              general de macros. Son reglas iniciales del prototipo, no una
-              pauta validada individualmente; podéis confirmarlas o ajustarlas.
-            </p>
-            <button onClick={() => navigate("Perfiles")}>
-              Revisar perfiles <ArrowRight size={14} />
-            </button>
-          </article>
-          <article>
-            <div className="how-number">02</div>
-            <div className="how-icon">
-              <Calculator size={19} />
-            </div>
-            <h3>Un menú con criterio</h3>
-            <p>
-              La programación lineal entera combina objetivos diarios, raciones,
-              productos, precio y preferencias. Favorece menos sodio, pero no
-              impone un máximo diario.
-            </p>
-            <button onClick={() => navigate("Menú")}>
-              Explorar el menú <ArrowRight size={14} />
-            </button>
-          </article>
-          <article>
-            <div className="how-number">03</div>
-            <div className="how-icon">
-              <ShoppingBasket size={19} />
-            </div>
-            <h3>Una compra más sencilla</h3>
-            <p>
-              Se suman ingredientes y se calculan envases teniendo en cuenta la
-              despensa. La lista se guarda en el espacio compartido.
-            </p>
-            <button onClick={() => navigate("Recetas")}>
-              Preparar recetas <ArrowRight size={14} />
-            </button>
-          </article>
-        </div>
-        <div className="honesty-strip">
-          <Check size={17} />
-          <p>
-            <strong>
-              Los límites opcionales de fibra, calcio y otros nutrientes
-              requieren datos revisados. Aún no se verifican automáticamente las
-              alergias.
-            </strong>{" "}
-            Las recetas sin datos de sodio quedan fuera del cálculo.
-          </p>
-        </div>
-      </section>
-      <section className="wellness-section next-section">
-        <div className="wellness-section-top">
-          <div>
-            <span className="wellness-label">03 / MÁS ALLÁ DEL MENÚ</span>
-            <h2>
-              Cómo seguir <em>mejorando.</em>
-            </h2>
-          </div>
-          <p>
-            Opciones disponibles y mejoras pendientes, con datos y objetivos
-            fiables.
-          </p>
-        </div>
-        <div className="idea-list">
-          {ideas.map((idea) => (
-            <article className="idea-row" key={idea.num}>
-              <span className="idea-number">{idea.num}</span>
-              <div>
-                <h3>{idea.title}</h3>
-                <p>{idea.body}</p>
-              </div>
-              <span className="idea-needs">{idea.needs}</span>
-            </article>
-          ))}
-        </div>
-      </section>
-      <section className="wellness-cta">
-        <span className="cta-icon">
-          <Sparkles size={19} />
-        </span>
-        <div>
-          <span className="wellness-label">EMPECEMOS POR LO IMPORTANTE</span>
-          <h2>Una buena mesa se construye juntos.</h2>
-          <p>
-            Revisad vuestros perfiles y recetas para preparar la primera
-            quincena.
-          </p>
-        </div>
-        <button onClick={() => navigate("Perfiles")}>
-          Ir a mis perfiles <ArrowRight size={16} />
-        </button>
-      </section>
+      </details>
     </div>
   );
 }

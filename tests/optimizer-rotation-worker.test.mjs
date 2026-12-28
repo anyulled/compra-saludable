@@ -45,6 +45,15 @@ test("el worker devuelve resultado o error sin bloquear el hilo principal", asyn
   const failure = await run({});
   assert.equal(failure.ok, false);
   assert.match(failure.error, /dos perfiles/);
+  const infeasible = fixture();
+  infeasible.profiles[0].calories = 10000;
+  const strictFailure = await run(infeasible);
+  assert.equal(strictFailure.ok, false);
+  assert.match(strictFailure.error, /No se ha encontrado/);
+  const flexibleSuccess = await run({ ...infeasible, flexibleFallback: true });
+  assert.equal(flexibleSuccess.ok, true);
+  assert.equal(flexibleSuccess.result.solutionStatus, "flexible");
+  assert.equal(flexibleSuccess.result.plan.length, 56);
 });
 
 test("verifica restricciones e integralidad antes de aceptar un resultado parcial", () => {

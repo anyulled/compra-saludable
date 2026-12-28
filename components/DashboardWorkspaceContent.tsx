@@ -83,7 +83,7 @@ function ActiveTabContent(props: Props) {
   const { data, tab } = props;
   return (
     <>
-      {tab === "Inicio" && <WellnessHome navigate={props.setTab} />}
+      {tab === "Inicio" && <WellnessHome navigate={props.setTab} data={data} />}
       {tab === "Perfiles" && <Profiles profiles={data.profiles} update={props.updateProfile} />}
       {tab === "Productos" && <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} />}
       {tab === "Recetas" && <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />}
