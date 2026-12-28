@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFlexiblePlan } from "../lib/flexible-plan.mjs";
+import { buildFlexiblePlan, shouldUseFlexibleFallback } from "../lib/flexible-plan.mjs";
 
 function makeInfeasibleDataset() {
   return {
@@ -58,4 +58,12 @@ test("valida precondiciones y datos de recetas antes de calcular un menú flexib
   const missingSodium = makeInfeasibleDataset();
   delete missingSodium.recipes[0].sodiumMg;
   assert.throws(() => buildFlexiblePlan(missingSodium), /Desayuno/);
+});
+
+test("activa el plan flexible ante inviabilidad o límite de tiempo del solver cuando está habilitado", () => {
+  assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, new Error("No se ha encontrado un menú que cumpla todos los objetivos.")), true);
+  assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, new Error("El cálculo no ha terminado con una solución verificada (Time limit reached).")), true);
+  assert.equal(shouldUseFlexibleFallback({ flexibleFallback: false }, new Error("No se ha encontrado un menú que cumpla todos los objetivos.")), false);
+  assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, "No se ha encontrado un menú"), false);
+  assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, new Error("Se necesitan dos perfiles.")), false);
 });
