@@ -162,6 +162,7 @@ export type State = {
   planLocks?: PlanLock[];
   planDirty?: boolean;
   planBasis?: string;
+  planNotice?: string;
   optimizationOptions?: OptimizationOptions;
   leftovers?: Leftover[];
 };

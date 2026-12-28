@@ -730,3 +730,58 @@ test("restablecer recetas no elimina archivos si falla el guardado en el servido
     globalThis.window.confirm = previousConfirm;
   }
 });
+
+test("la interfaz simplificada oculta Descartar experimentos, filtra recetas y cambia semanas en el menú", () => {
+  const meals = ["Desayuno", "Comida", "Cena", "Tentempié"];
+  const recipes = [
+    { id: "r1", name: "Tortilla de espinacas", meal: "Desayuno", approved: true, calories: 200, protein: 12, carbs: 4, fat: 12, sodiumMg: 300, rating: 4, ingredients: [], notes: "" },
+    { id: "r2", name: "Lentejas estofadas", meal: "Comida", approved: true, calories: 380, protein: 22, carbs: 55, fat: 8, sodiumMg: 800, rating: 5, ingredients: [], notes: "" },
+  ];
+  const emptyRecipe = { id: "", name: "", meal: "Comida", calories: 0, protein: 0, carbs: 0, fat: 0, ingredients: [], rating: 3, notes: "", approved: false };
+  const data = {
+    profiles: [
+      { name: "A", calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: "" },
+      { name: "B", calories: 1500, protein: 75, carbs: 150, fat: 50, restrictions: "" },
+    ],
+    products: [],
+    recipes,
+    plan: Array.from({ length: 14 }, (_, day) => meals.map((meal) => ({ day, meal, recipeId: "r1", portions: [1, 1] }))).flat(),
+    shopping: [],
+    confirmed: false,
+    drafts: [{ id: "d1", filename: "Cocina.pdf", page: 1, text: "TORTILLA", status: "reviewed" }],
+    approvedDocuments: {},
+    planNotice: "Propuesta flexible lista.",
+  };
+
+  render(React.createElement(RecipesPanel, {
+    data, recipe: emptyRecipe, setRecipe: () => {}, importing: false, importProgress: "", importJobs: [],
+    uploadPdf: () => {}, selectedDraft: null, setSelectedDraft: () => {}, selectedPage: undefined,
+    suggestions: null, preview: null, setPreview: () => {}, openingDocument: null, openDocument: () => {},
+    setMessage: () => {}, setPageStatus: () => {}, reviewDraft: () => {}, reviewConfirmed: false,
+    setReviewConfirmed: () => {}, addRecipe: () => {}, updateRecipe: () => {}, chooseIngredientProduct: () => {},
+    retryIngredientSearch: () => {}, resetRecipes: () => {},
+  }));
+  assert.equal(screen.queryByRole("button", { name: "Descartar experimentos" }), null);
+  fireEvent.click(screen.getByRole("button", { name: "Comida" }));
+  assert.ok(screen.getByText("Lentejas estofadas"));
+  assert.equal(screen.queryByText("Tortilla de espinacas"), null);
+  fireEvent.change(screen.getByLabelText("Buscar receta"), { target: { value: "inexistente" } });
+  assert.ok(screen.getByText("No hay recetas que coincidan con la búsqueda."));
+  cleanup();
+
+  render(React.createElement(MenuReview, { data, busy: false, stale: false, dirty: false, updateLock: () => {} }));
+  assert.ok(screen.getByText("DÍA 01"));
+  assert.equal(screen.queryByText("DÍA 08"), null);
+  fireEvent.click(screen.getByRole("button", { name: "Semana 2 (días 8–14)" }));
+  assert.ok(screen.getByText("DÍA 08"));
+  assert.equal(screen.queryByText("DÍA 01"), null);
+  fireEvent.click(screen.getByRole("button", { name: "Los 14 días" }));
+  assert.ok(screen.getByText("DÍA 01"));
+  assert.ok(screen.getByText("DÍA 14"));
+  cleanup();
+
+  render(React.createElement(WellnessHome, { navigate: () => {}, data }));
+  assert.ok(screen.getByText("Objetivos listos"));
+  assert.ok(screen.getByText("2 recetas listas"));
+  assert.ok(screen.getByText("Menú creado"));
+});

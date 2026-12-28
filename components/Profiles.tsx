@@ -260,101 +260,103 @@ export default function Profiles({
                 </select>
               </Field>
               <MacroNotice macros={macros} />
-              <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
-              <p className="help">
-                La EFSA establece para adultos sanos una ingesta adecuada de 15
-                µg/día suponiendo síntesis cutánea mínima. Es una referencia
-                poblacional, no una dosis de suplemento ni un objetivo
-                específico para la menopausia.{" "}
-                <a
-                  href="https://www.efsa.europa.eu/en/press/news/161028"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Consultar EFSA ↗
-                </a>
-              </p>
-              <Field label="Referencia de vitamina D (µg/día; opcional)">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={p.vitaminDGoalMcg ?? ""}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "") {
-                      update(i, { vitaminDGoalMcg: undefined });
-                      return;
-                    }
-                    const n = Number(value);
-                    if (Number.isFinite(n) && n >= 0)
-                      update(i, { vitaminDGoalMcg: n });
-                  }}
-                />
-              </Field>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => update(i, { vitaminDGoalMcg: 15 })}
-              >
-                Usar referencia EFSA de 15 µg
-              </button>
-              <p className="help">
-                El resumen solo refleja los alimentos planificados con datos
-                conocidos. No incluye exposición solar, otros alimentos ni
-                suplementos; no diagnostica déficits. Consulta con un
-                profesional si necesitas un objetivo personal o un suplemento.
-              </p>
-              <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
-              <p className="help">
-                Son límites diarios estrictos, no recomendaciones automáticas.
-                Acordadlos con un profesional y activad solo aquellos para los
-                que tengáis datos fiables en todas las recetas que queráis usar.
-                Una referencia de vitamina D no activa por sí sola un mínimo.
-              </p>
-              <div className="form-grid">
-                {nutrients.map((n) => (
-                  <Field
-                    label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
-                    key={n.goal}
-                  >
+              <details className="disclosure-section">
+                <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
+                <div className="disclosure-body">
+                  <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
+                  <p className="help">
+                    La EFSA establece para adultos sanos una ingesta adecuada de 15
+                    µg/día suponiendo síntesis cutánea mínima. Es una referencia
+                    poblacional, no una dosis de suplemento ni un objetivo
+                    específico para la menopausia.{" "}
+                    <a
+                      href="https://www.efsa.europa.eu/en/press/news/161028"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Consultar EFSA ↗
+                    </a>
+                  </p>
+                  <Field label="Referencia de vitamina D (µg/día; opcional)">
                     <input
                       type="number"
                       min="0"
                       step="0.1"
-                      value={
-                        p.nutritionGoals?.[n.goal as keyof NutritionGoals] ?? ""
-                      }
+                      value={p.vitaminDGoalMcg ?? ""}
                       onChange={(e) => {
                         const value = e.target.value;
-                        if (
-                          value !== "" &&
-                          (!Number.isFinite(Number(value)) || Number(value) < 0)
-                        )
+                        if (value === "") {
+                          update(i, { vitaminDGoalMcg: undefined });
                           return;
-                        update(i, {
-                          nutritionGoals: {
-                            ...p.nutritionGoals,
-                            [n.goal]: value === "" ? undefined : Number(value),
-                          },
-                        });
+                        }
+                        const n = Number(value);
+                        if (Number.isFinite(n) && n >= 0)
+                          update(i, { vitaminDGoalMcg: n });
                       }}
                     />
                   </Field>
-                ))}
-              </div>
-              <Field label="Alergias y restricciones">
-                <input
-                  placeholder="Ej. frutos secos"
-                  value={p.restrictions}
-                  onChange={(e) => update(i, { restrictions: e.target.value })}
-                />
-              </Field>
-              <p className="help">
-                La comprobación automática de alergias aún no está disponible:
-                si introduces restricciones, la generación del menú se
-                bloqueará.
-              </p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => update(i, { vitaminDGoalMcg: 15 })}
+                  >
+                    Usar referencia EFSA de 15 µg
+                  </button>
+                  <p className="help">
+                    El resumen solo refleja los alimentos planificados con datos
+                    conocidos. No incluye exposición solar, otros alimentos ni
+                    suplementos.
+                  </p>
+                  <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
+                  <p className="help">
+                    Son límites diarios estrictos y opcionales. Actívadlos solo si
+                    todas las recetas tienen esos datos registrados.
+                  </p>
+                  <div className="form-grid">
+                    {nutrients.map((n) => (
+                      <Field
+                        label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
+                        key={n.goal}
+                      >
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={
+                            p.nutritionGoals?.[n.goal as keyof NutritionGoals] ?? ""
+                          }
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            if (
+                              value !== "" &&
+                              (!Number.isFinite(Number(value)) || Number(value) < 0)
+                            )
+                              return;
+                            update(i, {
+                              nutritionGoals: {
+                                ...p.nutritionGoals,
+                                [n.goal]: value === "" ? undefined : Number(value),
+                              },
+                            });
+                          }}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                  <Field label="Alergias y restricciones">
+                    <input
+                      placeholder="Ej. frutos secos"
+                      value={p.restrictions}
+                      onChange={(e) => update(i, { restrictions: e.target.value })}
+                    />
+                  </Field>
+                  <p className="help">
+                    La comprobación automática de alergias aún no está disponible:
+                    si introduces restricciones, la generación del menú se
+                    bloqueará.
+                  </p>
+                </div>
+              </details>
             </section>
           );
         })}

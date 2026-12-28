@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarDays, Info, Sparkles } from "lucide-react";
 import MenuReview from "./MenuReview";
 import OptimizationSettings from "./OptimizationSettings";
 import ScenarioCompare from "./ScenarioCompare";
@@ -8,11 +8,69 @@ type Options = NonNullable<State["optimizationOptions"]>;
 
 function LeftoverSummary({ items }: { items: NonNullable<State["leftovers"]> }) {
   return (
-    <section className="card">
-      <h2>Aprovechamiento estimado</h2>
-      <p className="help">Se supone que las existencias se usan antes que las compras. La caducidad se aplica únicamente a las existencias indicadas; no se conoce la conservación de los productos nuevos. El sobrante total incluye existencias que podrían caducar.</p>
-      {items.map((item) => <div className="list-row" key={item.id}><div><strong>{item.name}</strong><p>En casa: {Math.round(item.stock * 10) / 10} {item.unit} · Compra: {Math.round(item.purchased * 10) / 10} {item.unit} · Uso: {Math.round(item.used * 10) / 10} {item.unit}</p><p>Sobrante total: {Math.round(item.remaining * 10) / 10} {item.unit}{item.expiredStock > 0 ? ` · De existencias, podrían caducar: ${Math.round(item.expiredStock * 10) / 10} ${item.unit}` : ""}</p></div></div>)}
-    </section>
+    <details className="disclosure-card">
+      <summary>Aprovechamiento estimado de la despensa ({items.length} productos)</summary>
+      <div className="disclosure-body">
+        <p className="help">Se supone que las existencias se usan antes que las compras.</p>
+        {items.map((item) => (
+          <div className="list-row" key={item.id}>
+            <div>
+              <strong>{item.name}</strong>
+              <p>
+                En casa: {Math.round(item.stock * 10) / 10} {item.unit} · Compra: {Math.round(item.purchased * 10) / 10} {item.unit} · Uso: {Math.round(item.used * 10) / 10} {item.unit}
+              </p>
+              <p>
+                Sobrante: {Math.round(item.remaining * 10) / 10} {item.unit}
+                {item.expiredStock > 0 ? ` · Podrían caducar: ${Math.round(item.expiredStock * 10) / 10} ${item.unit}` : ""}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function PlanNoticeBanner({ notice }: { notice?: string }) {
+  if (!notice) return null;
+  return (
+    <div className="info-banner" role="status">
+      <Info size={18} />
+      <span>{notice}</span>
+    </div>
+  );
+}
+
+function generateButtonLabel(busy: boolean, hasPlan: boolean) {
+  if (busy) return "Calculando…";
+  return hasPlan ? "Volver a generar menú" : "Generar menú";
+}
+
+function PlanContent({ data, busy, stale, dirty, onUpdateLock, onConfirm }: {
+  data: State;
+  busy: boolean;
+  stale: boolean;
+  dirty: boolean;
+  onUpdateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+  onConfirm: () => void;
+}) {
+  if (data.plan.length === 0) {
+    return (
+      <div className="empty">
+        <CalendarDays size={28} />
+        <h2>Vuestra mesa está por preparar.</h2>
+        <p>Pulsad «Generar menú» para crear una propuesta de 14 días con vuestras recetas.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} />
+      <button className="primary confirm" disabled={busy || dirty || stale} onClick={onConfirm}>
+        Confirmar y ver la compra <ArrowRight size={17} />
+      </button>
+      {data.leftovers && data.leftovers.length > 0 && <LeftoverSummary items={data.leftovers} />}
+    </>
   );
 }
 
@@ -29,22 +87,26 @@ export default function MenuPlanningPanel({ data, ready, busy, stale, dirty, onG
 }) {
   return (
     <>
-      <div className="eyebrow muted">03 / VUESTRO PLAN</div>
+      <div className="eyebrow muted">VUESTRO PLAN</div>
       <h1 className="page-title">Una quincena <em>para vosotros.</em></h1>
-      <p className="intro">Revisad la propuesta antes de generar vuestra lista de la compra.</p>
-      <div className="warning"><SlidersHorizontal size={19} /><span>El optimizador busca cumplir cada objetivo diario con una tolerancia del 10 %, ajustando las raciones en medios. Equilibra coste, valoraciones, variedad, sobrantes y menor sodio; 1.000 mg de sodio suman una penalización de 0,10 € al cálculo, no al precio de la compra. Solo utiliza recetas con sodio conocido y no garantiza un límite diario. La OMS recomienda menos de 2.000 mg de sodio al día para adultos, contando todos los alimentos.</span></div>
-      <OptimizationSettings options={data.optimizationOptions || {}} update={onUpdateOptions} />
-      <ScenarioCompare data={data} />
-      <div className="toolbar"><span>{ready ? "Objetivos de ambos perfiles completos" : "Completad los objetivos de ambos perfiles"} · {data.recipes.length} recetas</span><button className="primary" disabled={busy} onClick={onGenerate}>{busy ? "Calculando…" : "Generar menú"} <Sparkles size={17} /></button></div>
-      {data.plan.length === 0 ? (
-        <div className="empty"><CalendarDays size={28} /><h2>Vuestra mesa está por preparar.</h2><p>Añadid objetivos, productos y al menos una receta revisada para cada comida.</p></div>
-      ) : (
-        <>
-          <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} />
-          {data.leftovers && <LeftoverSummary items={data.leftovers} />}
-          <button className="primary confirm" disabled={busy || dirty || stale} onClick={onConfirm}>Confirmar y ver la compra <ArrowRight size={17} /></button>
-        </>
-      )}
+      <p className="intro">Generad un menú de 14 días, cambiad lo que no os apetezca y confirmad la lista de la compra.</p>
+      <div className="toolbar">
+        <span>{ready ? "Perfiles listos" : "Completad los objetivos de ambos perfiles"} · {data.recipes.length} recetas</span>
+        <div className="toolbar-actions">
+          <button className="primary" disabled={busy} onClick={onGenerate}>
+            {generateButtonLabel(busy, data.plan.length > 0)} <Sparkles size={17} />
+          </button>
+        </div>
+      </div>
+      <PlanNoticeBanner notice={data.planNotice} />
+      <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onUpdateLock={onUpdateLock} onConfirm={onConfirm} />
+      <details className="disclosure-card">
+        <summary>Ajustes avanzados y comparador de precios</summary>
+        <div className="disclosure-body">
+          <OptimizationSettings options={data.optimizationOptions || {}} update={onUpdateOptions} />
+          <ScenarioCompare data={data} />
+        </div>
+      </details>
     </>
   );
 }

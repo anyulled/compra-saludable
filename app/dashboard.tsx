@@ -72,6 +72,12 @@ async function resolveBatchIngredientsMercadona(
 
 const id = () => crypto.randomUUID().replaceAll("-", "");
 
+function planResultMessage(result: { solutionStatus?: string; gapSummary?: string }) {
+  if (result.solutionStatus === "flexible") return result.gapSummary || "Menú flexible de 14 días generado.";
+  if (result.solutionStatus === "feasible") return "Menú generado con restricciones verificadas. El coste es aproximado.";
+  return "Menú de 14 días generado.";
+}
+
 function confirmResetRecipes(): boolean {
   if (typeof window !== "undefined" && typeof window.confirm === "function") {
     return window.confirm(
@@ -484,7 +490,7 @@ export default function Dashboard({
       const response = await fetch("/api/optimize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, locks }),
+        body: JSON.stringify({ ...data, locks, flexibleFallback: true }),
       });
       const result = await response.json();
       if (!response.ok) throw Error(result.error);
@@ -495,17 +501,19 @@ export default function Dashboard({
         throw Error(
           "Los datos cambiaron durante el cálculo. Vuelve a generar el menú.",
         );
+      const notice = result.solutionStatus === "flexible" ? result.gapSummary : undefined;
       setData((s) => ({
         ...s,
         plan: result.plan,
         shopping: result.shopping,
         leftovers: result.leftovers,
         planBasis: basis,
+        planNotice: notice,
         planDirty: false,
         confirmed: false,
       }));
       setTab("Menú");
-      setMessage(result.solutionStatus === "feasible" ? "Menú generado con restricciones verificadas. El coste es aproximado." : "Menú de 14 días generado.");
+      setMessage(planResultMessage(result));
     } catch (e) {
       setMessage(
         e instanceof Error ? e.message : "No se pudo generar el menú.",

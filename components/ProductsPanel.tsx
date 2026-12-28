@@ -1,4 +1,6 @@
-import { AlertCircle, Plus } from "lucide-react";
+"use client";
+import { useState } from "react";
+import { Plus } from "lucide-react";
 import type { Product } from "../lib/types";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -45,24 +47,26 @@ function ProductRow({ product, update }: {
     if (raw !== "" && Number.isFinite(value) && value >= 0) update(product.id, { [field]: value });
   };
   return (
-    <div className="list-row">
-      <div>
-        <strong>{product.name}</strong>
-        <p>{product.size} {product.unit} / envase · {product.stock} {product.unit} en casa · {product.source}</p>
-        <Field label={`Existencias actuales (${product.unit})`}><input type="number" min="0" step="0.1" value={product.stock} onChange={(e) => updateNumber("stock", e.target.value)} /></Field>
-        <Field label="Precio por envase (€)"><input type="number" min="0" step="0.01" value={product.price} onChange={(e) => updateNumber("price", e.target.value)} /></Field>
-        <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+    <div className="list-row product-card">
+      <div className="product-card-body">
+        <div className="recipe-card-head">
+          <div>
+            <strong>{product.name}</strong>
+            <p>{product.size} {product.unit} / envase · {product.stock} {product.unit} en casa</p>
+          </div>
+          <b>{product.price.toFixed(2)} €</b>
+        </div>
+        <details className="product-details">
+          <summary>Editar existencias o precio</summary>
+          <div className="form-grid three product-details-body">
+            <Field label={`Existencias actuales (${product.unit})`}><input type="number" min="0" step="0.1" value={product.stock} onChange={(e) => updateNumber("stock", e.target.value)} /></Field>
+            <Field label="Precio por envase (€)"><input type="number" min="0" step="0.01" value={product.price} onChange={(e) => updateNumber("price", e.target.value)} /></Field>
+            <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+          </div>
+        </details>
       </div>
-      <b>{product.price.toFixed(2)} €</b>
     </div>
   );
-}
-
-function ProductList({ products, update }: {
-  products: Product[];
-  update: (id: string, patch: Partial<Product>) => void;
-}) {
-  return <div className="list">{products.map((product) => <ProductRow key={product.id} product={product} update={update} />)}</div>;
 }
 
 export default function ProductsPanel({ products, product, setProduct, query, setQuery, busy, onLookup, onAdd, onUpdate }: {
@@ -76,19 +80,53 @@ export default function ProductsPanel({ products, product, setProduct, query, se
   onAdd: () => void;
   onUpdate: (id: string, patch: Partial<Product>) => void;
 }) {
+  const [filter, setFilter] = useState("");
+  const search = filter.trim().toLocaleLowerCase("es");
+  const visible = search
+    ? products.filter((item) => item.name.toLocaleLowerCase("es").includes(search))
+    : products;
   return (
     <>
       <div className="eyebrow muted">VUESTRA DESPENSA</div>
       <h1 className="page-title">Productos <em>y envases.</em></h1>
-      <p className="intro">Añadid los productos que usáis y la cantidad que ya tenéis en casa.</p>
-      <div className="warning"><AlertCircle size={19} /><span>Consulta individual a una API no oficial de Mercadona para 08191. Los precios pueden cambiar y no confirman la disponibilidad en tienda física. Revisa los datos antes de añadirlos.</span></div>
-      <section className="card">
-        <h2>Consultar Mercadona</h2>
-        <p className="help">Pega el enlace de un producto de la tienda online o introduce su identificador numérico.</p>
-        <div className="lookup"><input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" /><button className="secondary" disabled={busy} onClick={onLookup}>{busy ? "Consultando…" : "Consultar producto"}</button></div>
-      </section>
-      <ProductEntry value={product} onChange={setProduct} onAdd={onAdd} />
-      <ProductList products={products} update={onUpdate} />
+      <p className="intro">Solo tenéis que tocar aquí si queréis descontar lo que ya tenéis en casa o actualizar algún precio.</p>
+      <details className="disclosure-card" open={products.length === 0 || Boolean(product.name)}>
+        <summary>Añadir producto o consultar en Mercadona</summary>
+        <div className="disclosure-body">
+          <section className="card">
+            <h2>Consultar Mercadona</h2>
+            <p className="help">Pega el enlace o identificador de un producto (precios orientativos para 08191).</p>
+            <div className="lookup">
+              <input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" />
+              <button className="secondary" disabled={busy} onClick={onLookup}>{busy ? "Consultando…" : "Consultar producto"}</button>
+            </div>
+          </section>
+          <ProductEntry value={product} onChange={setProduct} onAdd={onAdd} />
+        </div>
+      </details>
+      {products.length > 0 && (
+        <section className="card">
+          <div className="card-head">
+            <h2>En el catálogo ({visible.length})</h2>
+          </div>
+          <div className="filter-bar">
+            <input
+              type="search"
+              aria-label="Buscar producto"
+              placeholder="Buscar producto por nombre…"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          </div>
+          <div className="list">
+            {visible.length === 0 ? (
+              <p className="help">No hay productos que coincidan con la búsqueda.</p>
+            ) : (
+              visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} />)
+            )}
+          </div>
+        </section>
+      )}
     </>
   );
 }

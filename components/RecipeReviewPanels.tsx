@@ -117,7 +117,7 @@ function countDraftStatuses(drafts: RecipeDraft[]) {
   return { pending, reviewed, discarded };
 }
 
-export function DraftReviewList({ drafts, recipes, selectedDraft, review, setStatus, setSelectedDraft, onReset }: {
+export function DraftReviewList({ drafts, recipes, selectedDraft, review, setStatus, setSelectedDraft }: {
   drafts: RecipeDraft[];
   recipes: State["recipes"];
   selectedDraft: string | null;
@@ -130,36 +130,26 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
   const { pending: pendingCount, reviewed: reviewedCount, discarded: discardedCount } = countDraftStatuses(drafts);
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <div>
-          <h2>Páginas importadas</h2>
-        </div>
-        {onReset && (
-          <button
-            type="button"
-            className="text-button"
-            style={{ color: "#c68c78" }}
-            onClick={onReset}
-          >
-            Descartar experimentos
-          </button>
+    <details className="disclosure-card" open={pendingCount > 0}>
+      <summary>
+        Páginas importadas ({drafts.length}: {reviewedCount} revisadas, {discardedCount} descartadas{pendingCount > 0 ? `, ${pendingCount} pendientes` : ""})
+      </summary>
+      <div className="disclosure-body">
+        {pendingCount === 0 && (
+          <div className="import-summary-banner" style={{ marginBottom: "1rem" }}>
+            <p className="help">
+              Todas las páginas importadas han sido procesadas ({drafts.length} páginas: {reviewedCount} recetas listas, {discardedCount} descartadas). No quedan excepciones pendientes de revisión.
+            </p>
+          </div>
         )}
-      </div>
-      {pendingCount === 0 && (
-        <div className="import-summary-banner" style={{ marginBottom: "1rem" }}>
-          <p className="help">
-            Todas las páginas importadas han sido procesadas ({drafts.length} páginas: {reviewedCount} recetas listas, {discardedCount} descartadas). No quedan excepciones pendientes de revisión.
-          </p>
+        <p className="help">Cuando hayas añadido las recetas de una página, márcala como revisada; si no contiene recetas, márcala como descartada.</p>
+        <div className="draft-list">
+          {drafts.map((draft) => (
+            <DraftRow key={draft.id} draft={draft} recipes={recipes} selectedDraft={selectedDraft} review={review} setStatus={setStatus} setSelectedDraft={setSelectedDraft} />
+          ))}
         </div>
-      )}
-      <p className="help">Una página puede contener varias recetas. Cuando hayas añadido todas sus recetas, márcala como revisada; si no contiene recetas, márcala como descartada. Filtra por estado en la biblioteca.</p>
-      <div className="draft-list">
-        {drafts.map((draft) => (
-          <DraftRow key={draft.id} draft={draft} recipes={recipes} selectedDraft={selectedDraft} review={review} setStatus={setStatus} setSelectedDraft={setSelectedDraft} />
-        ))}
       </div>
-    </section>
+    </details>
   );
 }
 

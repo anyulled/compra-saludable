@@ -2,8 +2,31 @@ import { BookOpen, CalendarDays, Check, ChefHat, Leaf, ShoppingBasket, Sparkles,
 import type { State } from "../lib/types";
 
 export type DashboardTab = "Inicio" | "Perfiles" | "Recetas" | "Biblioteca" | "Productos" | "Menú" | "Compra";
-const tabs: DashboardTab[] = ["Inicio", "Perfiles", "Recetas", "Biblioteca", "Productos", "Menú", "Compra"];
-const icons = [Leaf, Users, ChefHat, BookOpen, ShoppingBasket, CalendarDays, Check];
+
+type NavItem = { id: DashboardTab; label: string; icon: typeof Leaf; count?: number };
+
+function NavGroup({ label, items, tab, onTabChange }: {
+  label: string;
+  items: NavItem[];
+  tab: DashboardTab;
+  onTabChange: (tab: DashboardTab) => void;
+}) {
+  return (
+    <div className="nav-group">
+      <div className="nav-group-label">{label}</div>
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <button key={item.id} aria-label={item.label} className={tab === item.id ? "nav active" : "nav"} onClick={() => onTabChange(item.id)}>
+            <Icon size={18} />
+            {item.label}
+            {item.count !== undefined && item.count > 0 && <span className="nav-count" aria-hidden="true">{item.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function DashboardLayout({ children, email, tab, onTabChange, data, downloadCurrent, importing, persistingUpload, importProgress }: {
   children: React.ReactNode;
@@ -16,13 +39,26 @@ export default function DashboardLayout({ children, email, tab, onTabChange, dat
   persistingUpload: boolean;
   importProgress: string;
 }) {
+  const dailyItems: NavItem[] = [
+    { id: "Inicio", label: "Inicio", icon: Leaf },
+    { id: "Menú", label: "Menú", icon: CalendarDays },
+    { id: "Compra", label: "Compra", icon: Check, count: data.shopping.length },
+  ];
+  const libraryItems: NavItem[] = [
+    { id: "Recetas", label: "Recetas", icon: ChefHat, count: data.recipes.length },
+    { id: "Perfiles", label: "Perfiles", icon: Users },
+    { id: "Productos", label: "Productos", icon: ShoppingBasket },
+    { id: "Biblioteca", label: "Biblioteca", icon: BookOpen },
+  ];
   return (
     <>
       <div className="shell" inert={importing || persistingUpload || undefined}>
         <aside className="sidebar">
           <div className="brand"><span className="brand-icon"><Leaf size={19} /></span><div><strong>mesa</strong><small>COMER BIEN, JUNTOS</small></div></div>
-          <div className="nav-label">TU ESPACIO</div>
-          <nav>{tabs.map((item, index) => { const Icon = icons[index]; return <button key={item} className={tab === item ? "nav active" : "nav"} onClick={() => onTabChange(item)}><Icon size={18} />{item}{item === "Compra" && data.shopping.length > 0 && <span className="nav-count">{data.shopping.length}</span>}</button>; })}</nav>
+          <nav>
+            <NavGroup label="DÍA A DÍA" items={dailyItems} tab={tab} onTabChange={onTabChange} />
+            <NavGroup label="RECETARIO Y AJUSTES" items={libraryItems} tab={tab} onTabChange={onTabChange} />
+          </nav>
           <div className="side-note"><span className="side-spark"><Sparkles size={17} /></span><strong>Un poco de planificación,</strong><p>mucho más tiempo para disfrutar.</p></div>
           <div className="side-bottom">HECHO PARA VUESTRA MESA <span>♥</span></div>
         </aside>
