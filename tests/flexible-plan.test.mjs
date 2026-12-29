@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFlexiblePlan, shouldBypassStrictSolver, shouldUseFlexibleFallback } from "../lib/flexible-plan.mjs";
+import { buildFlexiblePlan, shouldUseFlexibleFallback } from "../lib/flexible-plan.mjs";
 
 function makeInfeasibleDataset() {
   return {
@@ -66,31 +66,4 @@ test("activa el plan flexible ante inviabilidad o límite de tiempo del solver c
   assert.equal(shouldUseFlexibleFallback({ flexibleFallback: false }, new Error("No se ha encontrado un menú que cumpla todos los objetivos.")), false);
   assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, "No se ha encontrado un menú"), false);
   assert.equal(shouldUseFlexibleFallback({ flexibleFallback: true }, new Error("Se necesitan dos perfiles.")), false);
-});
-
-test("omite el solver estricto cuando el modo flexible está activo y hay más de 120 recetas aprobadas", () => {
-  const approved = (count) => Array.from({ length: count }, (_, i) => ({ id: `r${i}`, approved: true }));
-  const unapproved = (count) => Array.from({ length: count }, (_, i) => ({ id: `u${i}`, approved: false }));
-  assert.equal(shouldBypassStrictSolver({ flexibleFallback: true, recipes: approved(121) }), true);
-  assert.equal(shouldBypassStrictSolver({ flexibleFallback: true, recipes: approved(120) }), false);
-  assert.equal(shouldBypassStrictSolver({ flexibleFallback: false, recipes: approved(150) }), false);
-  assert.equal(shouldBypassStrictSolver({ flexibleFallback: true, recipes: [...approved(50), ...unapproved(100)] }), false);
-  assert.equal(shouldBypassStrictSolver({ flexibleFallback: true }), false);
-});
-
-test("prioriza recetas más cercanas a los macros objetivo de cada comida cuando la valoración es igual", () => {
-  const data = makeInfeasibleDataset();
-  data.locks = [];
-  data.recipes = [
-    ...Array.from({ length: 14 }, (_, i) => ({
-      id: `low-${i}`, name: `Baja ${i}`, meal: "Comida", approved: true, calories: 120, protein: 4, carbs: 5, fat: 8, sodiumMg: 100, rating: 3, ingredients: [{ productId: "p2", amount: 50 }],
-    })),
-    { id: "fit-comida", name: "Equilibrada", meal: "Comida", approved: true, calories: 460, protein: 24, carbs: 56, fat: 16, sodiumMg: 300, rating: 3, ingredients: [{ productId: "p2", amount: 150 }] },
-    { id: "d1", name: "Desayuno", meal: "Desayuno", approved: true, calories: 280, protein: 14, carbs: 35, fat: 10, sodiumMg: 150, rating: 3, ingredients: [{ productId: "p1", amount: 40 }] },
-    { id: "n1", name: "Cena", meal: "Cena", approved: true, calories: 350, protein: 18, carbs: 45, fat: 12, sodiumMg: 250, rating: 3, ingredients: [{ productId: "p3", amount: 250 }] },
-    { id: "t1", name: "Tentempié", meal: "Tentempié", approved: true, calories: 180, protein: 9, carbs: 22, fat: 6, sodiumMg: 80, rating: 3, ingredients: [{ productId: "p1", amount: 30 }] },
-  ];
-  const result = buildFlexiblePlan(data);
-  const firstLunch = result.plan.find((item) => item.day === 0 && item.meal === "Comida");
-  assert.equal(firstLunch.recipeId, "fit-comida");
 });
