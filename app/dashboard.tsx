@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useWorkspace } from "../lib/useWorkspace";
+import { runClientOptimize } from "../lib/browser-optimizer";
 import DashboardLayout, { type DashboardTab } from "../components/DashboardLayout";
 import DashboardWorkspaceContent from "../components/DashboardWorkspaceContent";
 import {
@@ -487,13 +488,15 @@ export default function Dashboard({
     const locks = data.planLocks || [];
     const lockSnapshot = JSON.stringify(locks);
     try {
-      const response = await fetch("/api/optimize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, locks, flexibleFallback: true }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw Error(result.error);
+      const result = await runClientOptimize<{
+        plan: State["plan"];
+        shopping: State["shopping"];
+        leftovers: State["leftovers"];
+        solutionStatus?: "optimal" | "feasible" | "flexible";
+        gapSummary?: string;
+      }>({ ...data, locks, flexibleFallback: true }, (status) =>
+        setMessage(status),
+      );
       if (
         planBasis(dataRef.current) !== basis ||
         JSON.stringify(dataRef.current.planLocks || []) !== lockSnapshot

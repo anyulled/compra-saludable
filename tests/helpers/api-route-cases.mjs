@@ -51,6 +51,7 @@ const mercadonaSearch = await import('../../app/api/mercadona/search/route.ts');
 const optimizer = await import('../../app/api/optimize/route.ts');
 const pdf = await import('../../app/api/pdf-worker/route.ts');
 const ocr = await import('../../app/api/ocr-assets/[asset]/route.ts');
+const highsAssets = await import('../../app/api/highs-assets/[asset]/route.ts');
 const callback = await import('../../app/auth/callback/route.ts');
 const signout = await import('../../app/auth/signout/route.ts');
 const state = { profiles: [{ name: 'A' }, { name: 'B' }], products: [], recipes: [], plan: [], shopping: [], confirmed: false };
@@ -66,6 +67,7 @@ test('todas las rutas de datos y OCR rechazan solicitudes sin sesión', async ()
   assert.equal((await optimizer.POST(post('/api/optimize', {}))).status, 401);
   assert.equal((await pdf.GET()).status, 401);
   assert.equal((await ocr.GET(new Request('https://mesa.example'), { params: Promise.resolve({ asset: 'worker.min.js' }) })).status, 401);
+  assert.equal((await highsAssets.GET(new Request('https://mesa.example'), { params: Promise.resolve({ asset: 'highs.mjs' }) })).status, 401);
 });
 
 test('las rutas autenticadas validan formato, origen y límites', async () => {
@@ -146,4 +148,15 @@ test('cerrar sesión revoca la sesión y vuelve a la pantalla de acceso', async 
   assert.equal(response.status, 303);
   assert.equal(new URL(response.headers.get('location')).pathname, '/login');
   assert.equal(signOutCount, 1);
+});
+
+test('highs-assets entrega highs.mjs y highs.wasm autenticados y rechaza nombres inválidos', async () => {
+  session = { supabase: db };
+  assert.equal((await highsAssets.GET(new Request('https://mesa.example'), { params: Promise.resolve({ asset: 'otro.wasm' }) })).status, 404);
+  const mjs = await highsAssets.GET(new Request('https://mesa.example'), { params: Promise.resolve({ asset: 'highs.mjs' }) });
+  assert.equal(mjs.status, 200);
+  assert.match(mjs.headers.get('content-type') || '', /javascript/);
+  const wasm = await highsAssets.GET(new Request('https://mesa.example'), { params: Promise.resolve({ asset: 'highs.wasm' }) });
+  assert.equal(wasm.status, 200);
+  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
 });

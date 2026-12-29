@@ -11,5 +11,5 @@ test('las rutas API aplican autenticación, controles de origen y revisiones del
     cwd: process.cwd(), env, encoding: 'utf8', timeout: 30000,
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /tests 8/);
+  assert.match(result.stdout, /tests 9/);
 });
