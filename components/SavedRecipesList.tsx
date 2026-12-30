@@ -5,6 +5,78 @@ import type { Meal, Recipe } from "../lib/types";
 
 const MEAL_FILTERS: Array<"Todas" | Meal> = ["Todas", "Desayuno", "Comida", "Cena", "Tentempié"];
 
+const RATING_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 1, label: "1 · Evitar" },
+  { value: 2, label: "2 · Poco" },
+  { value: 3, label: "3 · Normal" },
+  { value: 4, label: "4 · Gusta" },
+  { value: 5, label: "5 · Favorita" },
+];
+
+function countUnlinkedIngredients(recipe: Recipe) {
+  return (recipe.ingredients || []).filter((ingredient) => !ingredient.productId && ingredient.name?.trim()).length;
+}
+
+function RecipeCompletenessBadges({ recipe }: { recipe: Recipe }) {
+  const missingSodium = recipe.sodiumMg === undefined || recipe.sodiumMg === null;
+  const unlinkedCount = countUnlinkedIngredients(recipe);
+  return (
+    <div className="badge-row">
+      <span className="meal-pill">{recipe.meal}</span>
+      {missingSodium && <span className="warn-pill">Falta sodio</span>}
+      {unlinkedCount > 0 && <span className="warn-pill">{`${unlinkedCount} sin producto`}</span>}
+    </div>
+  );
+}
+
+function RecipeRowActions({
+  recipe,
+  confirmingDelete,
+  setConfirmingDelete,
+  onEdit,
+  onDelete,
+}: {
+  recipe: Recipe;
+  confirmingDelete: boolean;
+  setConfirmingDelete: (confirming: boolean) => void;
+  onEdit?: (recipe: Recipe) => void;
+  onDelete?: (recipe: Recipe) => void;
+}) {
+  if (!onEdit && !onDelete) return null;
+  return (
+    <div className="row-actions">
+      {onEdit && (
+        <button type="button" className="secondary" onClick={() => onEdit(recipe)}>
+          Editar
+        </button>
+      )}
+      {onDelete && !confirmingDelete && (
+        <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
+          Eliminar
+        </button>
+      )}
+      {onDelete && confirmingDelete && (
+        <span className="confirm-inline">
+          <span>¿Eliminar?</span>
+          <button
+            type="button"
+            className="secondary danger-button"
+            onClick={() => {
+              setConfirmingDelete(false);
+              onDelete(recipe);
+            }}
+          >
+            Confirmar
+          </button>
+          <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
+            Cancelar
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function updateVitaminD(
   id: string,
   raw: string,
@@ -55,7 +127,7 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
           <div>
             <div className="recipe-title-row">
               <strong>{recipe.name}</strong>
-              <span className="meal-pill">{recipe.meal}</span>
+              <RecipeCompletenessBadges recipe={recipe} />
             </div>
             <p>
               {recipe.calories} kcal · P {recipe.protein} g · C {recipe.carbs} g · G {recipe.fat} g
@@ -64,42 +136,25 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
           </div>
           <label className="rating">
             Preferencia{" "}
-            <select value={recipe.rating} onChange={(event) => update(recipe.id, { rating: Number(event.target.value) || 0 })}>
-              {[1, 2, 3, 4, 5].map((rating) => <option key={rating}>{rating}</option>)}
+            <select
+              aria-label={`Preferencia para ${recipe.name}`}
+              value={recipe.rating}
+              onChange={(event) => update(recipe.id, { rating: Number(event.target.value) || 0 })}
+            >
+              {RATING_OPTIONS.map((option) => (
+                <option key={option.value} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
-          {(onEdit || onDelete) && (
-            <div className="row-actions">
-              {onEdit && (
-                <button type="button" className="secondary" onClick={() => onEdit(recipe)}>
-                  Editar
-                </button>
-              )}
-              {onDelete && !confirmingDelete && (
-                <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
-                  Eliminar
-                </button>
-              )}
-              {onDelete && confirmingDelete && (
-                <span className="confirm-inline">
-                  <span>¿Eliminar?</span>
-                  <button
-                    type="button"
-                    className="secondary danger-button"
-                    onClick={() => {
-                      setConfirmingDelete(false);
-                      onDelete(recipe);
-                    }}
-                  >
-                    Confirmar
-                  </button>
-                  <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
-                    Cancelar
-                  </button>
-                </span>
-              )}
-            </div>
-          )}
+          <RecipeRowActions
+            recipe={recipe}
+            confirmingDelete={confirmingDelete}
+            setConfirmingDelete={setConfirmingDelete}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
         </div>
         <RecipeAdvancedDetails recipe={recipe} update={update} />
       </div>
@@ -140,6 +195,7 @@ export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: 
             <button
               type="button"
               key={meal}
+              aria-pressed={mealFilter === meal}
               className={mealFilter === meal ? "filter-pill active" : "filter-pill"}
               onClick={() => setMealFilter(meal)}
             >

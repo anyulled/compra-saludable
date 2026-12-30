@@ -1,4 +1,4 @@
-import { CircleAlert, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import Library from "./Library";
 import MenuPlanningPanel from "./MenuPlanningPanel";
 import Profiles from "./Profiles";
@@ -14,6 +14,18 @@ import type { PdfImportJobView } from "./RecipeReviewPanels";
 
 type PageStatus = NonNullable<RecipeDraft["status"]>;
 type Preview = { filename: string; url: string; documentId?: string } | null;
+type NoticeTone = "error" | "warning" | "success" | "info";
+type SubviewOption = { id: DashboardTab; label: string };
+
+const RECIPE_SUBVIEWS: SubviewOption[] = [
+  { id: "Recetas", label: "Catálogo" },
+  { id: "Biblioteca", label: "Archivos y progreso" },
+];
+
+const SETTINGS_SUBVIEWS: SubviewOption[] = [
+  { id: "Perfiles", label: "Perfiles" },
+  { id: "Productos", label: "Productos y despensa" },
+];
 
 type Props = {
   data: State;
@@ -22,6 +34,8 @@ type Props = {
   storageStatus: string;
   message: string;
   setMessage: (message: string) => void;
+  onUndo?: () => void;
+  undoLabel?: string;
   legacyCopy: string | null;
   legacyWarning: string;
   downloadLegacy: () => void;
@@ -79,32 +93,110 @@ type Props = {
   resetRecipes: () => void;
 };
 
-function WorkspaceNotices({ storageStatus, message, setMessage, legacyCopy, legacyWarning, downloadLegacy }: Pick<Props, "storageStatus" | "message" | "setMessage" | "legacyCopy" | "legacyWarning" | "downloadLegacy">) {
-  const tone = inferNoticeTone(message);
+function NoticeIcon({ tone }: { tone: NoticeTone }) {
+  if (tone === "error") return <AlertCircle size={18} />;
+  if (tone === "warning") return <AlertTriangle size={18} />;
+  if (tone === "success") return <CheckCircle2 size={18} />;
+  return <Info size={18} />;
+}
+
+function SubviewTabs({ label, options, tab, setTab }: {
+  label: string;
+  options: SubviewOption[];
+  tab: DashboardTab;
+  setTab: (tab: DashboardTab) => void;
+}) {
+  return (
+    <div className="subview-tabs" role="group" aria-label={label}>
+      {options.map((option) => {
+        const active = tab === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            className={active ? "subview-tab active" : "subview-tab"}
+            aria-pressed={active}
+            onClick={() => setTab(option.id)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function WorkspaceNotices({ message, setMessage, onUndo, undoLabel, legacyCopy, legacyWarning, downloadLegacy }: Pick<Props, "message" | "setMessage" | "onUndo" | "undoLabel" | "legacyCopy" | "legacyWarning" | "downloadLegacy">) {
+  const tone = inferNoticeTone(message) as NoticeTone;
+  const role = tone === "error" || tone === "warning" ? "alert" : "status";
   return (
     <>
-      {(legacyCopy || legacyWarning) && <div className="warning" role="alert"><CircleAlert size={18} /><span>{legacyWarning || "Hay una copia anterior en este navegador diferente de SQLite. No se ha sobrescrito ni importado automáticamente."}{" "}{legacyCopy && <button className="text-button" onClick={downloadLegacy}>Descargar copia anterior</button>}</span></div>}
-      {storageStatus === "saving" && <p className="storage-status" role="status">Guardando en el espacio compartido…</p>}
-      {message && <div className={`notice notice-${tone}`} role={tone === "error" ? "alert" : "status"}><CircleAlert size={18} /><span>{message}</span><button onClick={() => setMessage("")} aria-label="Cerrar"><X size={16} /></button></div>}
+      {(legacyCopy || legacyWarning) && <div className="warning" role="alert"><AlertTriangle size={18} /><span>{legacyWarning || "Hay una copia anterior en este navegador diferente de SQLite. No se ha sobrescrito ni importado automáticamente."}{" "}{legacyCopy && <button type="button" className="text-button" onClick={downloadLegacy}>Descargar copia anterior</button>}</span></div>}
+      {message && (
+        <div className={`notice notice-${tone}`} role={role}>
+          <NoticeIcon tone={tone} />
+          <span>{message}</span>
+          {onUndo && <button type="button" className="text-button" onClick={onUndo}>{undoLabel || "Deshacer"}</button>}
+          <button type="button" onClick={() => setMessage("")} aria-label="Cerrar"><X size={16} /></button>
+        </div>
+      )}
     </>
   );
 }
 
-function ActiveTabContent(props: Props) {
+function ActiveTabHeader({ tab, setTab }: { tab: DashboardTab; setTab: (tab: DashboardTab) => void }) {
+  if (tab === "Recetas" || tab === "Biblioteca") {
+    return <SubviewTabs label="Secciones de recetas" options={RECIPE_SUBVIEWS} tab={tab} setTab={setTab} />;
+  }
+  if (tab === "Perfiles" || tab === "Productos") {
+    return <SubviewTabs label="Secciones de ajustes" options={SETTINGS_SUBVIEWS} tab={tab} setTab={setTab} />;
+  }
+  return null;
+}
+
+function ActiveTabView(props: Props) {
   const { data, tab } = props;
+  switch (tab) {
+    case "Inicio":
+      return <WellnessHome navigate={props.setTab} data={data} />;
+    case "Perfiles":
+      return <Profiles profiles={data.profiles} update={props.updateProfile} />;
+    case "Productos":
+      return <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />;
+    case "Recetas":
+      return <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onDeleteRecipe={props.onDeleteRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />;
+    case "Menú":
+      return <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} onNavigate={props.setTab} />;
+    case "Compra":
+      return <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onGoToMenu={() => props.setTab("Menú")} />;
+    case "Biblioteca":
+      return <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} />;
+  }
+}
+
+function ActiveTabContent(props: Props) {
   return (
     <>
-      {tab === "Inicio" && <WellnessHome navigate={props.setTab} data={data} />}
-      {tab === "Perfiles" && <Profiles profiles={data.profiles} update={props.updateProfile} />}
-      {tab === "Productos" && <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />}
-      {tab === "Recetas" && <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onDeleteRecipe={props.onDeleteRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />}
-      {tab === "Menú" && <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} onNavigate={props.setTab} />}
-      {tab === "Compra" && <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onGoToMenu={() => props.setTab("Menú")} />}
-      {tab === "Biblioteca" && <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} />}
+      <ActiveTabHeader tab={props.tab} setTab={props.setTab} />
+      <ActiveTabView {...props} />
     </>
   );
 }
 
 export default function DashboardWorkspaceContent(props: Props) {
-  return <div className="content"><WorkspaceNotices storageStatus={props.storageStatus} message={props.message} setMessage={props.setMessage} legacyCopy={props.legacyCopy} legacyWarning={props.legacyWarning} downloadLegacy={props.downloadLegacy} /><ActiveTabContent {...props} /><footer>HECHO CON CARIÑO PARA VUESTRA MESA <span>✳</span> &nbsp; 08191</footer></div>;
+  return (
+    <div className="content">
+      <WorkspaceNotices
+        message={props.message}
+        setMessage={props.setMessage}
+        onUndo={props.onUndo}
+        undoLabel={props.undoLabel}
+        legacyCopy={props.legacyCopy}
+        legacyWarning={props.legacyWarning}
+        downloadLegacy={props.downloadLegacy}
+      />
+      <ActiveTabContent {...props} />
+      <footer>HECHO CON CARIÑO PARA VUESTRA MESA <span>✳</span> &nbsp; Mercadona · CP 08191</footer>
+    </div>
+  );
 }

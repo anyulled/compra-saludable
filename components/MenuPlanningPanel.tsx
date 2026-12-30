@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Info, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Sparkles } from "lucide-react";
 import MenuReview from "./MenuReview";
 import OptimizationSettings from "./OptimizationSettings";
 import ScenarioCompare from "./ScenarioCompare";
@@ -6,13 +6,20 @@ import type { Meal, State } from "../lib/types";
 
 type Options = NonNullable<State["optimizationOptions"]>;
 
+function leftoverUsagePercent(item: NonNullable<State["leftovers"]>[number]) {
+  const available = item.stock + item.purchased;
+  if (available <= 0) return 0;
+  return Math.min(100, Math.round((item.used / available) * 100));
+}
+
 function LeftoverSummary({ items }: { items: NonNullable<State["leftovers"]> }) {
+  const sorted = [...items].sort((a, b) => Number(b.expiredStock > 0) - Number(a.expiredStock > 0));
   return (
     <details className="disclosure-card">
       <summary>Aprovechamiento estimado de la despensa ({items.length} productos)</summary>
       <div className="disclosure-body">
         <p className="help">Se supone que las existencias se usan antes que las compras.</p>
-        {items.map((item) => (
+        {sorted.map((item) => (
           <div className="list-row" key={item.id}>
             <div>
               <strong>{item.name}</strong>
@@ -20,7 +27,7 @@ function LeftoverSummary({ items }: { items: NonNullable<State["leftovers"]> }) 
                 En casa: {Math.round(item.stock * 10) / 10} {item.unit} · Compra: {Math.round(item.purchased * 10) / 10} {item.unit} · Uso: {Math.round(item.used * 10) / 10} {item.unit}
               </p>
               <p>
-                Sobrante: {Math.round(item.remaining * 10) / 10} {item.unit}
+                Sobrante: {Math.round(item.remaining * 10) / 10} {item.unit} · Aprovechado: {leftoverUsagePercent(item)}%
                 {item.expiredStock > 0 ? ` · Podrían caducar: ${Math.round(item.expiredStock * 10) / 10} ${item.unit}` : ""}
               </p>
             </div>
@@ -31,12 +38,68 @@ function LeftoverSummary({ items }: { items: NonNullable<State["leftovers"]> }) 
   );
 }
 
-function PlanNoticeBanner({ notice }: { notice?: string }) {
+function PlanNoticeBanner({
+  notice,
+  onNavigate,
+}: {
+  notice?: string;
+  onNavigate?: (tab: "Perfiles" | "Recetas") => void;
+}) {
   if (!notice) return null;
   return (
-    <div className="info-banner" role="status">
-      <Info size={18} />
-      <span>{notice}</span>
+    <div className="warning warning-strong" role="status">
+      <AlertTriangle size={18} />
+      <div>
+        <div>{notice}</div>
+        {onNavigate && (
+          <div className="prereq-actions">
+            <button type="button" className="secondary" onClick={() => onNavigate("Perfiles")}>
+              Ir a Perfiles
+            </button>
+            <button type="button" className="secondary" onClick={() => onNavigate("Recetas")}>
+              Ir a Recetas
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function computeLeftoverCost(leftovers: State["leftovers"], products: State["products"]) {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  let total = 0;
+  for (const item of leftovers || []) {
+    const product = byId.get(item.id);
+    if (product && product.size > 0 && product.price > 0) {
+      total += Math.max(0, item.remaining) * (product.price / product.size);
+    }
+  }
+  return total;
+}
+
+function MenuKpiStrip({ data }: { data: State }) {
+  const totalCost = data.shopping.reduce((sum, item) => sum + item.price * item.packages, 0);
+  const uniqueRecipes = new Set(data.plan.map((item) => item.recipeId)).size;
+  const hasPrices = data.products.some((p) => p.price > 0 && p.size > 0);
+  const leftoverEur = computeLeftoverCost(data.leftovers, data.products);
+  return (
+    <div className="kpi-strip">
+      <div className="kpi-card">
+        <small>Coste 14 días</small>
+        <strong>{totalCost.toFixed(2)} €</strong>
+        <span>{(totalCost / 28).toFixed(2)} € / persona y día</span>
+      </div>
+      <div className="kpi-card">
+        <small>Recetas únicas</small>
+        <strong>{uniqueRecipes}</strong>
+        <span>de 56 comidas · se repiten sin aburrir</span>
+      </div>
+      <div className="kpi-card">
+        <small>Envases y despensa</small>
+        <strong>{data.shopping.length} productos</strong>
+        <span>{hasPrices ? `sobrante est. ${leftoverEur.toFixed(2)} €` : "envases enteros optimizados"}</span>
+      </div>
     </div>
   );
 }
@@ -123,12 +186,35 @@ function PlanContent({ data, busy, stale, dirty, onUpdateLock, onDiscardPending,
   }
   return (
     <>
+      <MenuKpiStrip data={data} />
       <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} onDiscardPending={onDiscardPending} />
       <button className="primary confirm" disabled={busy || dirty || stale} onClick={onConfirm}>
         Confirmar y ver la compra <ArrowRight size={17} />
       </button>
       {data.leftovers && data.leftovers.length > 0 && <LeftoverSummary items={data.leftovers} />}
     </>
+  );
+}
+
+function CalcStatusBanner({
+  busy,
+  calcStatus,
+  calcSeconds,
+  onCancel,
+}: {
+  busy: boolean;
+  calcStatus?: string;
+  calcSeconds?: number;
+  onCancel?: () => void;
+}) {
+  if (!busy || !onCancel) return null;
+  return (
+    <div className="calc-status" role="status" aria-live="polite">
+      <span>{calcStatus || "Calculando el menú óptimo…"} · {calcSeconds ?? 0} s</span>
+      <button type="button" className="secondary" onClick={onCancel}>
+        Cancelar
+      </button>
+    </div>
   );
 }
 
@@ -173,17 +259,8 @@ export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcS
           onNavigate={onNavigate}
         />
       )}
-      {busy && (
-        <div className="calc-status" role="status" aria-live="polite">
-          <span>{calcStatus || "Calculando el menú óptimo…"} · {calcSeconds ?? 0} s</span>
-          {onCancel && (
-            <button type="button" className="secondary" onClick={onCancel}>
-              Cancelar
-            </button>
-          )}
-        </div>
-      )}
-      <PlanNoticeBanner notice={data.planNotice} />
+      <CalcStatusBanner busy={busy} calcStatus={calcStatus} calcSeconds={calcSeconds} onCancel={onCancel} />
+      <PlanNoticeBanner notice={data.planNotice} onNavigate={onNavigate} />
       <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onUpdateLock={onUpdateLock} onDiscardPending={onDiscardPending} onConfirm={onConfirm} />
       <details className="disclosure-card">
         <summary>Ajustes avanzados y comparador de precios</summary>

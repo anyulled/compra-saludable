@@ -19,6 +19,7 @@ import { mercadonaResultMessage, requireMercadonaPrice } from "../lib/mercadona-
 import {
   clearPendingPlanLocks,
   collectDraftDocumentPaths,
+  inferNoticeTone,
   pdfFailureMessages,
   profileObjectivesComplete,
   removeProductById,
@@ -90,10 +91,33 @@ function generateErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "No se pudo generar el menú.";
 }
 
-function planResultMessage(result: { solutionStatus?: string; gapSummary?: string }) {
-  if (result.solutionStatus === "flexible") return result.gapSummary || "Menú flexible de 14 días generado.";
-  if (result.solutionStatus === "feasible") return "Menú generado con restricciones verificadas. El coste es aproximado.";
+const ALLOWED_TABS: DashboardTab[] = ["Inicio", "Perfiles", "Recetas", "Biblioteca", "Productos", "Menú", "Compra"];
+
+function readInitialTab(): DashboardTab {
+  if (typeof window === "undefined") return "Inicio";
+  const param = new URLSearchParams(window.location.search).get("tab") as DashboardTab | null;
+  return param && ALLOWED_TABS.includes(param) ? param : "Inicio";
+}
+
+function planResultMessage(result: { solutionStatus?: string }) {
+  if (result.solutionStatus === "flexible") return "Menú aproximado listo. Revisa las diferencias en el panel.";
+  if (result.solutionStatus === "feasible") return "Menú generado con restricciones verificadas.";
   return "Menú de 14 días generado.";
+}
+
+function trapModalTab(event: KeyboardEvent, container: HTMLElement | null) {
+  if (event.key !== "Tab" || !container) return;
+  const focusable = Array.from(container.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled])"));
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm }: {
@@ -103,18 +127,28 @@ function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm 
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) return undefined;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();
+      trapModalTab(event, cardRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus();
+    };
   }, [open, onCancel]);
   if (!open) return null;
   return (
     <div className="modal-backdrop" role="presentation" onClick={onCancel}>
       <div
+        ref={cardRef}
         className="modal-card"
         role="dialog"
         aria-modal="true"
@@ -126,7 +160,7 @@ function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm 
           Se eliminarán {recipeCount} recetas guardadas, {draftCount} borradores importados, el menú actual y la lista de la compra. Los perfiles y productos se conservarán.
         </p>
         <div className="modal-actions">
-          <button type="button" className="secondary" onClick={onCancel}>Cancelar</button>
+          <button ref={cancelRef} type="button" className="secondary" onClick={onCancel}>Cancelar</button>
           <button type="button" className="primary danger-button" onClick={onConfirm}>Sí, restablecer</button>
         </div>
       </div>
@@ -190,12 +224,34 @@ export default function Dashboard({
     downloadLegacy,
     downloadLegacySeed,
   } = useWorkspace();
-  const [tab, setTab] = useState<DashboardTab>("Inicio");
+  const [tab, setTab] = useState<DashboardTab>(readInitialTab);
   const [busy, setBusy] = useState(false);
   const [calcStatus, setCalcStatus] = useState("");
   const [calcSeconds, setCalcSeconds] = useState(0);
   const calcControllerRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
+  const [undoAction, setUndoAction] = useState<{ label: string; run: () => void } | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (tab === "Inicio") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", tab);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [tab]);
+  useEffect(() => {
+    if (!message) {
+      setUndoAction(null);
+      return undefined;
+    }
+    const tone = inferNoticeTone(message);
+    if (tone === "error" || tone === "warning") return undefined;
+    const timeout = undoAction ? 7000 : 5000;
+    const timer = window.setTimeout(() => {
+      setMessage("");
+      setUndoAction(null);
+    }, timeout);
+    return () => window.clearTimeout(timer);
+  }, [message, undoAction]);
   useEffect(() => {
     if (!busy) return undefined;
     const timer = window.setInterval(() => setCalcSeconds((s) => s + 1), 1000);
@@ -402,6 +458,7 @@ export default function Dashboard({
       ...s,
       approvedDocuments: { ...s.approvedDocuments, [documentId]: true },
     }));
+    setMessage("Recetario aprobado.");
   };
   const openDocument = async (draft: RecipeDraft) => {
     const documentId = draft.storedDocumentId || draft.documentId;
@@ -457,13 +514,31 @@ export default function Dashboard({
   };
   const deleteRecipe = (saved: Recipe) => {
     if (resettingRecipes) return;
+    const snapshot = dataRef.current;
     setData((state) => removeRecipeById(state, saved.id));
     if (editingRecipeId === saved.id) cancelEditRecipe();
+    setUndoAction({
+      label: "Deshacer",
+      run: () => {
+        setData(snapshot);
+        setMessage("Receta restaurada.");
+        setUndoAction(null);
+      },
+    });
     setMessage(`Receta "${saved.name}" eliminada.`);
   };
   const deleteProduct = (saved: Product) => {
     if (resettingRecipes) return;
+    const snapshot = dataRef.current;
     setData((state) => removeProductById(state, saved.id));
+    setUndoAction({
+      label: "Deshacer",
+      run: () => {
+        setData(snapshot);
+        setMessage("Producto restaurado.");
+        setUndoAction(null);
+      },
+    });
     setMessage(`Producto "${saved.name}" eliminado.`);
   };
   const syncRecipeIngredients = async (targetRecipe: Recipe, savedMessage: string, sourceWasSelected: boolean) => {
@@ -591,7 +666,7 @@ export default function Dashboard({
     calcControllerRef.current = controller;
     setBusy(true);
     setCalcSeconds(0);
-    setCalcStatus("Ejecutando el modelo MILP estricto…");
+    setCalcStatus("Buscando la combinación más económica que reutilice envases…");
     setMessage("");
     const basis = planBasis(data);
     const locks = data.planLocks || [];
@@ -680,6 +755,11 @@ export default function Dashboard({
       persistingUpload={persistingUpload}
       blocking={persistingUpload || resettingRecipes}
       importProgress={importProgress}
+      storageStatus={storageStatus}
+      calcBusy={busy}
+      calcStatus={calcStatus}
+      calcSeconds={calcSeconds}
+      onCancelCalc={cancelGenerate}
     >
       <ResetRecipesModal
         open={resetDialogOpen}
@@ -695,6 +775,8 @@ export default function Dashboard({
         storageStatus={storageStatus}
         message={message}
         setMessage={setMessage}
+        onUndo={undoAction?.run}
+        undoLabel={undoAction?.label}
         legacyCopy={legacyCopy}
         legacyWarning={legacyWarning}
         downloadLegacy={downloadLegacy}

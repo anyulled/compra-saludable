@@ -57,12 +57,21 @@ function EstimateSummary({ estimate }: { estimate: ReturnType<typeof estimatePro
   </div>;
 }
 
-function GoalProposal({ profile, index, recommendation, update }: {
+function profileWithSafetyDefaults(profile: Profile): Profile {
+  return {
+    ...profile,
+    medicationRisk: profile.medicationRisk ?? "no",
+    otherSafety: profile.otherSafety ?? (profile.clinicalReview === "yes" ? "unknown" : "no"),
+  };
+}
+
+function GoalProposal({ profile, index, update }: {
   profile: Profile;
   index: number;
-  recommendation: ReturnType<typeof recommendGoals>;
   update: (index: number, patch: Partial<Profile>) => void;
 }) {
+  const safeProfile = profileWithSafetyDefaults(profile);
+  const recommendation = recommendGoals(safeProfile);
   const proposal = recommendation.proposal;
   if (!proposal) return <p className="help">{recommendation.reason}</p>;
   return <div className="estimate-box">
@@ -74,16 +83,17 @@ function GoalProposal({ profile, index, recommendation, update }: {
       protein: proposal.protein,
       carbs: proposal.carbs,
       fat: proposal.fat,
-      medicationRisk: "no",
-      otherSafety: "no",
+      medicationRisk: safeProfile.medicationRisk,
+      otherSafety: safeProfile.otherSafety,
       objectiveSource: "suggested",
-      recommendationBasis: recommendationBasis(profile),
+      recommendationBasis: recommendationBasis(safeProfile),
     })}>Confirmar y aplicar propuesta</button>
   </div>;
 }
 
 function StaleRecommendation({ profile }: { profile: Profile }) {
-  if (profile.objectiveSource !== "suggested" || profile.recommendationBasis === recommendationBasis(profile)) return null;
+  const safeProfile = profileWithSafetyDefaults(profile);
+  if (profile.objectiveSource !== "suggested" || profile.recommendationBasis === recommendationBasis(safeProfile)) return null;
   return <div className="warning">El perfil ha cambiado desde que confirmaste la propuesta. Vuelve a confirmarla o introduce objetivos personalizados antes de generar un menú.</div>;
 }
 
@@ -125,6 +135,32 @@ function updateNutritionGoal(
   update(index, { nutritionGoals: { ...profile.nutritionGoals, [goal]: value } });
 }
 
+function RestrictionsAlert({
+  profile,
+  index,
+  update,
+}: {
+  profile: Profile;
+  index: number;
+  update: (index: number, patch: Partial<Profile>) => void;
+}) {
+  if (!profile.restrictions?.trim()) return null;
+  return (
+    <div className="warning" role="alert">
+      <span>
+        La generación del menú está bloqueada mientras haya alergias o restricciones escritas ({profile.restrictions.trim()}).
+      </span>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => update(index, { restrictions: "" })}
+      >
+        Borrar restricciones
+      </button>
+    </div>
+  );
+}
+
 function AdvancedNutritionSection({
   profile,
   index,
@@ -135,116 +171,105 @@ function AdvancedNutritionSection({
   update: (index: number, patch: Partial<Profile>) => void;
 }) {
   return (
-    <details className="disclosure-section">
-      <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
-      <div className="disclosure-body">
-        <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
-        <p className="help">
-          La EFSA establece para adultos sanos una ingesta adecuada de 15
-          µg/día suponiendo síntesis cutánea mínima. Es una referencia
-          poblacional, no una dosis de suplemento ni un objetivo
-          específico para la menopausia.{" "}
-          <a
-            href="https://www.efsa.europa.eu/en/press/news/161028"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Consultar EFSA ↗
-          </a>
-        </p>
-        <Field label="Referencia de vitamina D (µg/día; opcional)">
-          <input
-            type="number"
-            min="0"
-            step="0.1"
-            value={profile.vitaminDGoalMcg ?? ""}
-            onChange={(e) => updateVitaminDGoal(index, e.target.value, update)}
-          />
-        </Field>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => update(index, { vitaminDGoalMcg: 15 })}
-        >
-          Usar referencia EFSA de 15 µg
-        </button>
-        <Field label="Mínimo estricto de vitamina D (µg/día)">
-          <input
-            type="number"
-            min="0"
-            step="0.1"
-            value={profile.nutritionGoals?.vitaminDMinMcg ?? ""}
-            onChange={(e) =>
-              updateNutritionGoal(profile, index, "vitaminDMinMcg", e.target.value, update)
-            }
-          />
-        </Field>
-        <p className="help">
-          La referencia es informativa, mientras que el mínimo se aplica de
-          forma estricta cada día (y detiene la planificación si faltan datos de
-          vitamina D en las recetas).
-        </p>
-        <p className="help">
-          El resumen solo refleja los alimentos planificados con datos
-          conocidos. No incluye exposición solar, otros alimentos ni
-          suplementos.
-        </p>
-        <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
-        <p className="help">
-          Son límites diarios estrictos y opcionales. Activadlos solo si
-          todas las recetas tienen esos datos registrados.
-        </p>
-        <div className="form-grid">
-          {nutrients
-            .filter((n) => n.goal !== "vitaminDMinMcg")
-            .map((n) => {
-              const goal = n.goal as keyof NutritionGoals;
-              return (
-                <Field
-                  label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
-                  key={n.goal}
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={profile.nutritionGoals?.[goal] ?? ""}
-                    onChange={(e) =>
-                      updateNutritionGoal(profile, index, goal, e.target.value, update)
-                    }
-                  />
-                </Field>
-              );
-            })}
-        </div>
-        <Field label="Alergias y restricciones">
-          <input
-            placeholder="Ej. frutos secos"
-            value={profile.restrictions}
-            onChange={(e) => update(index, { restrictions: e.target.value })}
-          />
-        </Field>
-        {profile.restrictions.trim() && (
-          <div className="warning" role="alert">
-            <span>
-              La generación del menú está bloqueada mientras haya alergias o restricciones escritas.
-            </span>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => update(index, { restrictions: "" })}
+    <>
+      <RestrictionsAlert profile={profile} index={index} update={update} />
+      <details className="disclosure-section">
+        <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
+        <div className="disclosure-body">
+          <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
+          <p className="help">
+            La EFSA establece para adultos sanos una ingesta adecuada de 15
+            µg/día suponiendo síntesis cutánea mínima. Es una referencia
+            poblacional, no una dosis de suplemento ni un objetivo
+            específico para la menopausia.{" "}
+            <a
+              href="https://www.efsa.europa.eu/en/press/news/161028"
+              target="_blank"
+              rel="noreferrer"
             >
-              Borrar restricciones
-            </button>
+              Consultar EFSA ↗
+            </a>
+          </p>
+          <Field label="Referencia de vitamina D (µg/día; opcional)">
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              value={profile.vitaminDGoalMcg ?? ""}
+              onChange={(e) => updateVitaminDGoal(index, e.target.value, update)}
+            />
+          </Field>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => update(index, { vitaminDGoalMcg: 15 })}
+          >
+            Usar referencia EFSA de 15 µg
+          </button>
+          <Field label="Mínimo estricto de vitamina D (µg/día)">
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              value={profile.nutritionGoals?.vitaminDMinMcg ?? ""}
+              onChange={(e) =>
+                updateNutritionGoal(profile, index, "vitaminDMinMcg", e.target.value, update)
+              }
+            />
+          </Field>
+          <p className="help">
+            La referencia es informativa, mientras que el mínimo se aplica de
+            forma estricta cada día (y detiene la planificación si faltan datos de
+            vitamina D en las recetas).
+          </p>
+          <p className="help">
+            El resumen solo refleja los alimentos planificados con datos
+            conocidos. No incluye exposición solar, otros alimentos ni
+            suplementos.
+          </p>
+          <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
+          <p className="help">
+            Son límites diarios estrictos y opcionales. Activadlos solo si
+            todas las recetas tienen esos datos registrados.
+          </p>
+          <div className="form-grid">
+            {nutrients
+              .filter((n) => n.goal !== "vitaminDMinMcg")
+              .map((n) => {
+                const goal = n.goal as keyof NutritionGoals;
+                return (
+                  <Field
+                    label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
+                    key={n.goal}
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={profile.nutritionGoals?.[goal] ?? ""}
+                      onChange={(e) =>
+                        updateNutritionGoal(profile, index, goal, e.target.value, update)
+                      }
+                    />
+                  </Field>
+                );
+              })}
           </div>
-        )}
-        <p className="help">
-          La comprobación automática de alergias aún no está disponible:
-          si introduces restricciones, la generación del menú se
-          bloqueará.
-        </p>
-      </div>
-    </details>
+          <Field label="Alergias y restricciones">
+            <input
+              placeholder="Ej. frutos secos"
+              value={profile.restrictions}
+              onChange={(e) => update(index, { restrictions: e.target.value })}
+            />
+          </Field>
+          <p className="help">
+            La comprobación automática de alergias aún no está disponible:
+            si introduces restricciones, la generación del menú se
+            bloqueará.
+          </p>
+        </div>
+      </details>
+    </>
   );
 }
 
@@ -266,16 +291,14 @@ export default function Profiles({
       </p>
       <div className="profile-grid">
         {profiles.map((profile, i) => {
-          const p = { ...profile, medicationRisk: "no" as const, otherSafety: "no" as const };
-          const estimate = estimateProfile(p);
-          const macros = macroCheck(p);
-          const recommendation = recommendGoals(p);
+          const estimate = estimateProfile(profile);
+          const macros = macroCheck(profile);
           return (
             <section className="card" key={i}>
               <div className="card-head">
                 <div>
                   <small>PERFIL 0{i + 1}</small>
-                  <h2>{p.name}</h2>
+                  <h2>{profile.name}</h2>
                 </div>
                 <span className="round-icon">
                   <Users size={20} />
@@ -284,29 +307,29 @@ export default function Profiles({
               <div className="form-grid">
                 <Field label="Nombre">
                   <input
-                    value={p.name}
+                    value={profile.name}
                     onChange={(e) => update(i, { name: e.target.value })}
                   />
                 </Field>
                 <NumberField
                   label="Edad (años)"
-                  value={p.age}
+                  value={profile.age}
                   onChange={(v) => update(i, { age: v })}
                 />
                 <NumberField
                   label="Altura (cm)"
-                  value={p.height}
+                  value={profile.height}
                   onChange={(v) => update(i, { height: v })}
                 />
                 <NumberField
                   label="Peso (kg)"
-                  value={p.weight}
+                  value={profile.weight}
                   step="0.1"
                   onChange={(v) => update(i, { weight: v })}
                 />
-                <Field label="Fórmula de referencia">
+                <Field label="Sexo biológico (fórmula Mifflin-St Jeor)">
                   <select
-                    value={p.sex}
+                    value={profile.sex}
                     onChange={(e) =>
                       update(i, { sex: e.target.value as Profile["sex"] })
                     }
@@ -318,7 +341,7 @@ export default function Profiles({
                 </Field>
                 <Field label="Actividad habitual">
                   <select
-                    value={p.activity}
+                    value={profile.activity}
                     onChange={(e) =>
                       update(i, { activity: Number(e.target.value) })
                     }
@@ -338,8 +361,8 @@ export default function Profiles({
               </p>
               <EstimateSummary estimate={estimate} />
               <div className="subheading">PROPUESTA PARA BAJAR DE PESO</div>
-              <GoalProposal profile={p} index={i} recommendation={recommendation} update={update} />
-              <StaleRecommendation profile={p} />
+              <GoalProposal profile={profile} index={i} update={update} />
+              <StaleRecommendation profile={profile} />
               <div className="subheading">OBJETIVOS DIARIOS PARA EL MENÚ</div>
               <p className="help">
                 Confirma la propuesta o introduce y ajusta los objetivos. Los
@@ -348,7 +371,7 @@ export default function Profiles({
               <div className="form-grid">
                 <NumberField
                   label="Energía (kcal/día)"
-                  value={p.calories}
+                  value={profile.calories}
                   onChange={(v) =>
                     update(i, {
                       calories: v,
@@ -359,7 +382,7 @@ export default function Profiles({
                 />
                 <NumberField
                   label="Proteínas (g/día)"
-                  value={p.protein}
+                  value={profile.protein}
                   onChange={(v) =>
                     update(i, {
                       protein: v,
@@ -370,7 +393,7 @@ export default function Profiles({
                 />
                 <NumberField
                   label="Carbohidratos (g/día)"
-                  value={p.carbs}
+                  value={profile.carbs}
                   onChange={(v) =>
                     update(i, {
                       carbs: v,
@@ -381,7 +404,7 @@ export default function Profiles({
                 />
                 <NumberField
                   label="Grasas (g/día)"
-                  value={p.fat}
+                  value={profile.fat}
                   onChange={(v) =>
                     update(i, {
                       fat: v,
@@ -393,7 +416,7 @@ export default function Profiles({
               </div>
               <Field label="Origen de los objetivos">
                 <select
-                  value={p.objectiveSource || ""}
+                  value={profile.objectiveSource || ""}
                   onChange={(e) =>
                     update(i, {
                       objectiveSource: e.target
@@ -412,7 +435,7 @@ export default function Profiles({
                 </select>
               </Field>
               <MacroNotice macros={macros} />
-              <AdvancedNutritionSection profile={p} index={i} update={update} />
+              <AdvancedNutritionSection profile={profile} index={i} update={update} />
             </section>
           );
         })}

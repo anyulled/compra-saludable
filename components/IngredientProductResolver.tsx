@@ -1,31 +1,47 @@
 import type { IngredientProductOption, Product, Recipe } from "../lib/types";
 
+type UnresolvedEntry = {
+  recipe: Recipe;
+  ingredient: Recipe["ingredients"][number];
+  index: number;
+  count: number;
+};
+
 function optionIsDisabled(option: IngredientProductOption, ingredientUnit: string) {
   return !option.unit || !option.size || option.price === null || option.unit !== ingredientUnit;
+}
+
+function compatibleOptions(ingredient: Recipe["ingredients"][number]) {
+  const unit = ingredient.unit || "g";
+  return (ingredient.productOptions || []).filter((option) => !optionIsDisabled(option, unit));
 }
 
 function toProduct(option: IngredientProductOption): Product {
   return { id: option.id, name: option.name, unit: option.unit || "", size: option.size || 0, price: option.price || 0, stock: 0, source: option.source };
 }
 
-function OptionButton({ option, ingredient, recipe, ingredientIndex, onChoose }: {
+function OptionButton({ option, ingredient, recipe, ingredientIndex, count = 1, onChoose }: {
   option: IngredientProductOption;
   ingredient: Recipe["ingredients"][number];
   recipe: Recipe;
   ingredientIndex: number;
+  count?: number;
   onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
 }) {
   const unit = ingredient.unit || "g";
   const priceLabel = option.price === null ? "precio sin confirmar" : `${option.price.toFixed(2)} €`;
-  return <button className="secondary" disabled={optionIsDisabled(option, unit)} onClick={onChoose.bind(null, recipe, ingredientIndex, toProduct(option))}>
-    {option.name} · {option.size ?? "formato por revisar"} {option.unit || ""} · {priceLabel}
-    {option.warning && <small> — {option.warning}</small>}
-    {option.unit !== unit && <small> — unidad incompatible ({option.unit || "sin formato"}); no se puede asociar automáticamente</small>}
-  </button>;
+  return (
+    <button type="button" className="secondary" disabled={optionIsDisabled(option, unit)} onClick={onChoose.bind(null, recipe, ingredientIndex, toProduct(option))}>
+      {option.name} · {option.size ?? "formato por revisar"} {option.unit || ""} · {priceLabel}
+      {count > 1 && <small>{` · Asociar a ${count} recetas`}</small>}
+      {option.warning && <small> — {option.warning}</small>}
+      {option.unit !== unit && <small> — unidad incompatible ({option.unit || "sin formato"}); no se puede asociar automáticamente</small>}
+    </button>
+  );
 }
 
-function renderOption(option: IngredientProductOption, recipe: Recipe, ingredient: Recipe["ingredients"][number], ingredientIndex: number, onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void) {
-  return <OptionButton key={option.id} option={option} recipe={recipe} ingredient={ingredient} ingredientIndex={ingredientIndex} onChoose={onChoose} />;
+function renderOption(option: IngredientProductOption, recipe: Recipe, ingredient: Recipe["ingredients"][number], ingredientIndex: number, count: number, onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void) {
+  return <OptionButton key={option.id} option={option} recipe={recipe} ingredient={ingredient} ingredientIndex={ingredientIndex} count={count} onChoose={onChoose} />;
 }
 
 function ResolverRow({ recipe, ingredientIndex, count = 1, onChoose, onRetry }: {
@@ -38,12 +54,38 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, onChoose, onRetry }: 
   const ingredient = recipe.ingredients[ingredientIndex];
   const options = ingredient.productOptions || [];
   const usageLabel = count > 1 ? ` · usado en ${count} recetas` : "";
-  return <div className="list-row"><div>
-    <strong>{ingredient.name || "Ingrediente sin nombre"}</strong><p>{ingredient.amount} {ingredient.unit || "g"}{usageLabel} · {options.length} coincidencias</p>
-    {options.length ? <div className="form-grid">{options.map((option) => renderOption(option, recipe, ingredient, ingredientIndex, onChoose))}</div> : <p className="help">No se encontraron coincidencias. Cambia el nombre o intenta buscar de nuevo.</p>}
-    {!options.length && <button className="secondary" onClick={() => onRetry(recipe, ingredientIndex)}>Volver a buscar</button>}
-    <button className="secondary" onClick={() => onChoose(recipe, ingredientIndex, { id: "", name: "", unit: "", size: 0, price: 0, stock: 0, source: "" })}>Dejar sin asociar</button>
-  </div></div>;
+  return (
+    <div className="list-row">
+      <div>
+        <strong>{ingredient.name || "Ingrediente sin nombre"}</strong>
+        <p>{ingredient.amount} {ingredient.unit || "g"}{usageLabel} · {options.length} coincidencias</p>
+        {options.length ? (
+          <div className="form-grid">{options.map((option) => renderOption(option, recipe, ingredient, ingredientIndex, count, onChoose))}</div>
+        ) : (
+          <p className="help">No se encontraron coincidencias. Cambia el nombre o intenta buscar de nuevo.</p>
+        )}
+        <div className="toolbar-actions">
+          {!options.length && <button type="button" className="secondary" onClick={() => onRetry(recipe, ingredientIndex)}>Volver a buscar</button>}
+          <button type="button" className="text-button" onClick={() => onChoose(recipe, ingredientIndex, { id: "", name: "", unit: "", size: 0, price: 0, stock: 0, source: "" })}>Dejar sin asociar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function collectUnresolved(recipes: Recipe[]): UnresolvedEntry[] {
+  const unresolvedMap = new Map<string, UnresolvedEntry>();
+  for (const recipe of recipes) {
+    (recipe.ingredients || []).forEach((ingredient, index) => {
+      if (!ingredient.productId && ingredient.name?.trim()) {
+        const key = `${ingredient.name.trim().toLocaleLowerCase("es")}|${ingredient.unit || "g"}`;
+        const existing = unresolvedMap.get(key);
+        if (existing) existing.count += 1;
+        else unresolvedMap.set(key, { recipe, ingredient, index, count: 1 });
+      }
+    });
+  }
+  return Array.from(unresolvedMap.values());
 }
 
 export default function IngredientProductResolver({ recipes, onChoose, onRetry }: {
@@ -51,21 +93,32 @@ export default function IngredientProductResolver({ recipes, onChoose, onRetry }
   onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
   onRetry: (recipe: Recipe, ingredientIndex: number) => void;
 }) {
-  const unresolvedMap = new Map<string, { recipe: Recipe; ingredient: Recipe["ingredients"][number]; index: number; count: number }>();
-  for (const recipe of recipes) {
-    (recipe.ingredients || []).forEach((ingredient, index) => {
-      if (!ingredient.productId && ingredient.name?.trim()) {
-        const key = `${ingredient.name.trim().toLocaleLowerCase("es")}|${ingredient.unit || "g"}`;
-        const existing = unresolvedMap.get(key);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          unresolvedMap.set(key, { recipe, ingredient, index, count: 1 });
-        }
-      }
-    });
-  }
-  const unresolved = Array.from(unresolvedMap.values());
+  const unresolved = collectUnresolved(recipes);
   if (!unresolved.length) return null;
-  return <section className="card"><h2>Elegir productos de Mercadona</h2><p className="help">Revisa que el producto, el formato y la unidad coincidan con la receta antes de asociarlo. La asociación no estima la nutrición.</p><div className="list">{unresolved.map(({ recipe, index, count }) => <ResolverRow key={`${recipe.id}-${index}`} recipe={recipe} ingredientIndex={index} count={count} onChoose={onChoose} onRetry={onRetry} />)}</div></section>;
+  const singleMatches = unresolved
+    .map((entry) => ({ entry, compatible: compatibleOptions(entry.ingredient) }))
+    .filter((item) => item.compatible.length === 1);
+  const autoAssignExact = () => {
+    for (const { entry, compatible } of singleMatches) {
+      onChoose(entry.recipe, entry.index, toProduct(compatible[0]));
+    }
+  };
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>{`Elegir productos de Mercadona (${unresolved.length} pendientes)`}</h2>
+        {singleMatches.length > 0 && (
+          <button type="button" className="secondary" onClick={autoAssignExact}>
+            {`Auto-asociar exactas (${singleMatches.length})`}
+          </button>
+        )}
+      </div>
+      <p className="help">Revisa que el producto, el formato y la unidad coincidan con la receta antes de asociarlo. La asociación no estima la nutrición.</p>
+      <div className="list">
+        {unresolved.map(({ recipe, index, count }) => (
+          <ResolverRow key={`${recipe.id}-${index}`} recipe={recipe} ingredientIndex={index} count={count} onChoose={onChoose} onRetry={onRetry} />
+        ))}
+      </div>
+    </section>
+  );
 }
