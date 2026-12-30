@@ -63,7 +63,15 @@ export default function DashboardLayout({ children, email, tab, onTabChange, dat
           <div className="side-bottom">HECHO PARA VUESTRA MESA <span>♥</span></div>
         </aside>
         <main className="main">
-          <header className="topbar"><span>VUESTRO ESPACIO <span className="slash">/</span> {tab.toUpperCase()}</span><div><button className="text-button" onClick={downloadCurrent}>Descargar copia</button><span className="location">◉ &nbsp; 08191</span><span className="avatar" title={email}>{email.slice(0, 1).toUpperCase() || "M"}</span><form action="/auth/signout" method="post" className="signout-form"><button className="text-button" type="submit">Cerrar sesión</button></form></div></header>
+          <header className="topbar">
+            <span className="topbar-breadcrumb">VUESTRO ESPACIO <span className="slash">/</span> {tab.toUpperCase()}</span>
+            <div className="topbar-actions">
+              <button className="text-button topbar-secondary" onClick={downloadCurrent}>Descargar copia</button>
+              <span className="location topbar-secondary">◉ &nbsp; 08191</span>
+              <span className="avatar" title={email} aria-label={email || "Cuenta"}>{email.slice(0, 1).toUpperCase() || "M"}</span>
+              <form action="/auth/signout" method="post" className="signout-form"><button className="text-button" type="submit">Cerrar sesión</button></form>
+            </div>
+          </header>
           {children}
         </main>
       </div>

@@ -35,6 +35,8 @@ const { default: NutritionExtras } = await import("../components/NutritionExtras
 const { default: OptimizationSettings } = await import("../components/OptimizationSettings.tsx");
 const { default: Library } = await import("../components/Library.tsx");
 const { default: MenuReview } = await import("../components/MenuReview.tsx");
+const { default: MenuPlanningPanel } = await import("../components/MenuPlanningPanel.tsx");
+const { default: ShoppingPanel } = await import("../components/ShoppingPanel.tsx");
 const { default: Profiles } = await import("../components/Profiles.tsx");
 const { default: WellnessHome } = await import("../components/WellnessHome.tsx");
 const { default: Dashboard } = await import("../app/dashboard.tsx");
@@ -784,4 +786,48 @@ test("la interfaz simplificada oculta Descartar experimentos, filtra recetas y c
   assert.ok(screen.getByText("Objetivos listos"));
   assert.ok(screen.getByText("2 recetas listas"));
   assert.ok(screen.getByText("Menú creado"));
+});
+
+test("mantiene la lista previa con cambios pendientes, permite descartarlos y cancelar el cálculo", () => {
+  const meals = ["Desayuno", "Comida", "Cena", "Tentempié"];
+  const data = {
+    profiles: [
+      { name: "A", calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: "" },
+      { name: "B", calories: 1500, protein: 75, carbs: 150, fat: 50, restrictions: "" },
+    ],
+    products: [],
+    recipes: [{ id: "r1", name: "Tortilla", meal: "Desayuno", approved: true, calories: 200, protein: 12, carbs: 4, fat: 12, sodiumMg: 300, rating: 4, ingredients: [], notes: "" }],
+    plan: Array.from({ length: 14 }, (_, day) => meals.map((meal) => ({ day, meal, recipeId: "r1", portions: [1, 1] }))).flat(),
+    shopping: [{ id: "p1", name: "Huevos", packages: 2, size: 12, unit: "ud", price: 2.5, checked: false }],
+    confirmed: false,
+    drafts: [],
+    approvedDocuments: {},
+  };
+
+  let discarded = false;
+  render(React.createElement(MenuReview, {
+    data, busy: false, stale: false, dirty: true, updateLock: () => {}, onDiscardPending: () => { discarded = true; },
+  }));
+  const group = screen.getByRole("group", { name: "Filtrar días del menú" });
+  assert.equal(within(group).getByRole("button", { name: "Semana 1 (días 1–7)" }).getAttribute("aria-pressed"), "true");
+  fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+  assert.equal(discarded, true);
+  cleanup();
+
+  render(React.createElement(ShoppingPanel, {
+    data, stale: false, dirty: true, total: 5, onCheck: () => {}, onGoToMenu: () => {},
+  }));
+  assert.ok(screen.getByText(/Tenéis cambios pendientes en el menú/));
+  assert.ok(screen.getByText("Huevos"));
+  cleanup();
+
+  let cancelled = false;
+  render(React.createElement(MenuPlanningPanel, {
+    data, ready: true, busy: true, calcStatus: "Resolviendo MILP…", calcSeconds: 7,
+    onCancel: () => { cancelled = true; }, stale: false, dirty: false,
+    onGenerate: () => {}, onUpdateOptions: () => {}, onUpdateLock: () => {}, onConfirm: () => {},
+  }));
+  assert.ok(screen.getByText(/Resolviendo MILP… · 7 s/));
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  assert.equal(cancelled, true);
 });

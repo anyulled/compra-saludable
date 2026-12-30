@@ -98,23 +98,31 @@ type Props = {
   stale: boolean;
   dirty: boolean;
   updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+  onDiscardPending?: () => void;
 };
 
-export default function MenuReview({ data, busy, stale, dirty, updateLock }: Props) {
+export default function MenuReview({ data, busy, stale, dirty, updateLock, onDiscardPending }: Props) {
   const [week, setWeek] = useState<WeekFilter>("week1");
   const days = visibleDayIndexes(week);
   return (
     <>
       {(dirty || stale) && (
-        <p className="warning">
-          {stale ? "Los datos usados para este menú han cambiado. " : ""}
-          {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
-        </p>
+        <div className="warning" role="status">
+          <span>
+            {stale ? "Los datos usados para este menú han cambiado. " : ""}
+            {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
+          </span>
+          {dirty && onDiscardPending && (
+            <button type="button" className="text-button" onClick={onDiscardPending}>
+              Descartar cambios
+            </button>
+          )}
+        </div>
       )}
-      <div className="week-tabs" role="tablist" aria-label="Filtrar días del menú">
-        <button type="button" className={week === "week1" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week1")}>Semana 1 (días 1–7)</button>
-        <button type="button" className={week === "week2" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week2")}>Semana 2 (días 8–14)</button>
-        <button type="button" className={week === "all" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("all")}>Los 14 días</button>
+      <div className="week-tabs" role="group" aria-label="Filtrar días del menú">
+        <button type="button" aria-pressed={week === "week1"} className={week === "week1" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week1")}>Semana 1 (días 1–7)</button>
+        <button type="button" aria-pressed={week === "week2"} className={week === "week2" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week2")}>Semana 2 (días 8–14)</button>
+        <button type="button" aria-pressed={week === "all"} className={week === "all" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("all")}>Los 14 días</button>
       </div>
       <div className="plan-grid">
         {days.map((day) => (

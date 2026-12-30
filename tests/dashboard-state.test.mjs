@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectDraftDocumentPaths, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
+import { clearPendingPlanLocks, collectDraftDocumentPaths, inferNoticeTone, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
 
 test("exige los cuatro objetivos para habilitar la generación del menú", () => {
   const complete = { calories: 1800, protein: 90, carbs: 180, fat: 60 };
@@ -9,12 +9,30 @@ test("exige los cuatro objetivos para habilitar la generación del menú", () =>
 });
 
 test("reemplaza o quita la fijación de una comida sin alterar el estado previo", () => {
-  const state = { planLocks: [{ day: 1, meal: "Cena", recipeId: "old" }], confirmed: true, planDirty: false };
+  const state = { plan: [{ day: 1, meal: "Cena", recipeId: "old" }], planLocks: [{ day: 1, meal: "Cena", recipeId: "old" }], confirmed: true, planDirty: false };
+  const unchangedLock = withPlanLock(state, 1, "Cena", "old");
+  assert.equal(unchangedLock.confirmed, true);
+  assert.equal(unchangedLock.planDirty, false);
+  const clearedSame = withPlanLock(unchangedLock, 1, "Cena", null);
+  assert.deepEqual(clearedSame.planLocks, []);
+  assert.equal(clearedSame.confirmed, true);
+  assert.equal(clearedSame.planDirty, false);
   const updated = withPlanLock(state, 1, "Cena", "new");
   assert.deepEqual(updated.planLocks, [{ day: 1, meal: "Cena", recipeId: "new" }]);
   assert.equal(updated.confirmed, false);
+  assert.equal(updated.planDirty, true);
   assert.equal(state.planLocks[0].recipeId, "old");
   assert.deepEqual(withPlanLock(updated, 1, "Cena", null).planLocks, []);
+  const discarded = clearPendingPlanLocks(updated);
+  assert.deepEqual(discarded.planLocks, []);
+  assert.equal(discarded.planDirty, false);
+});
+
+test("clasifica el tono semántico de los avisos", () => {
+  assert.equal(inferNoticeTone("No se pudo guardar."), "error");
+  assert.equal(inferNoticeTone("Cálculo cancelado."), "error");
+  assert.equal(inferNoticeTone("Menú de 14 días generado."), "success");
+  assert.equal(inferNoticeTone("Guardando cambios."), "info");
 });
 
 test("actualiza el checkbox de compra preservando el resto de productos", () => {

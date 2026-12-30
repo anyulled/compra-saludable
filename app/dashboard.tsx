@@ -16,7 +16,7 @@ import { importPdf } from "../lib/pdf-import";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
 import { getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { mercadonaResultMessage, requireMercadonaPrice } from "../lib/mercadona-lookup.mjs";
-import { collectDraftDocumentPaths, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
+import { clearPendingPlanLocks, collectDraftDocumentPaths, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
 import { isCurrentPdfPreview, isHouseholdPdfPath } from "../lib/pdf-preview-state.mjs";
 import { notifyBatchReady, pdfImportBlockMessage, requestBrowserNotificationPermission, runWithConcurrency } from "../lib/pdf-batch.mjs";
 import type { PdfImportJobView } from "../components/RecipeReviewPanels";
@@ -72,6 +72,11 @@ async function resolveBatchIngredientsMercadona(
 }
 
 const id = () => crypto.randomUUID().replaceAll("-", "");
+
+function generateErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.name === "AbortError") return "Cálculo cancelado.";
+  return error instanceof Error ? error.message : "No se pudo generar el menú.";
+}
 
 function planResultMessage(result: { solutionStatus?: string; gapSummary?: string }) {
   if (result.solutionStatus === "flexible") return result.gapSummary || "Menú flexible de 14 días generado.";
@@ -139,7 +144,15 @@ export default function Dashboard({
   } = useWorkspace();
   const [tab, setTab] = useState<DashboardTab>("Inicio");
   const [busy, setBusy] = useState(false);
+  const [calcStatus, setCalcStatus] = useState("");
+  const [calcSeconds, setCalcSeconds] = useState(0);
+  const calcControllerRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!busy) return undefined;
+    const timer = window.setInterval(() => setCalcSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
   const dataRef = useRef(data);
   useEffect(() => {
     dataRef.current = data;
@@ -481,8 +494,15 @@ export default function Dashboard({
       setResettingRecipes(false);
     }
   };
+  const cancelGenerate = () => {
+    calcControllerRef.current?.abort();
+  };
   const generate = async () => {
+    const controller = new AbortController();
+    calcControllerRef.current = controller;
     setBusy(true);
+    setCalcSeconds(0);
+    setCalcStatus("Ejecutando el modelo MILP estricto…");
     setMessage("");
     const basis = planBasis(data);
     const locks = data.planLocks || [];
@@ -494,8 +514,10 @@ export default function Dashboard({
         leftovers: State["leftovers"];
         solutionStatus?: "optimal" | "feasible" | "flexible";
         gapSummary?: string;
-      }>({ ...data, locks, flexibleFallback: true }, (status) =>
-        setMessage(status),
+      }>(
+        { ...data, locks, flexibleFallback: true },
+        (status) => setCalcStatus(status),
+        controller.signal,
       );
       if (
         planBasis(dataRef.current) !== basis ||
@@ -518,15 +540,17 @@ export default function Dashboard({
       setTab("Menú");
       setMessage(planResultMessage(result));
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "No se pudo generar el menú.",
-      );
+      setMessage(generateErrorMessage(e));
     } finally {
+      calcControllerRef.current = null;
+      setCalcStatus("");
       setBusy(false);
     }
   };
   const updateLock = (day: number, meal: Meal, recipeId: string | null) =>
     setData((state) => withPlanLock(state, day, meal, recipeId));
+  const discardPendingLocks = () =>
+    setData((state) => clearPendingPlanLocks(state));
   const updateOptimizationOptions = (patch: Partial<OptimizationOptions>) =>
     setData((state) => ({
       ...state,
@@ -610,11 +634,15 @@ export default function Dashboard({
         retryIngredientSearch={retryIngredientSearch}
         ready={ready}
         busy={busy}
+        calcStatus={calcStatus}
+        calcSeconds={calcSeconds}
+        onCancelGenerate={cancelGenerate}
         stale={stale}
         dirty={dirty}
         generate={generate}
         updateOptimizationOptions={updateOptimizationOptions}
         updateLock={updateLock}
+        discardPendingLocks={discardPendingLocks}
         confirmPlan={confirmPlan}
         total={total}
         checkShoppingItem={checkShoppingItem}
