@@ -28,7 +28,12 @@ function NavGroup({ label, items, tab, onTabChange }: {
   );
 }
 
-export default function DashboardLayout({ children, email, tab, onTabChange, data, downloadCurrent, importing, persistingUpload, importProgress }: {
+function blockingOverlayLabel(persistingUpload: boolean, importProgress: string) {
+  if (persistingUpload) return "Guardando el borrador compartido…";
+  return importProgress || "Procesando…";
+}
+
+export default function DashboardLayout({ children, email, tab, onTabChange, data, downloadCurrent, importing, persistingUpload, importProgress, blocking }: {
   children: React.ReactNode;
   email: string;
   tab: DashboardTab;
@@ -38,7 +43,9 @@ export default function DashboardLayout({ children, email, tab, onTabChange, dat
   importing: boolean;
   persistingUpload: boolean;
   importProgress: string;
+  blocking?: boolean;
 }) {
+  const isBlocking = blocking ?? persistingUpload;
   const dailyItems: NavItem[] = [
     { id: "Inicio", label: "Inicio", icon: Leaf },
     { id: "Menú", label: "Menú", icon: CalendarDays },
@@ -52,7 +59,7 @@ export default function DashboardLayout({ children, email, tab, onTabChange, dat
   ];
   return (
     <>
-      <div className="shell" inert={importing || persistingUpload || undefined}>
+      <div className="shell" inert={isBlocking || undefined}>
         <aside className="sidebar">
           <div className="brand"><span className="brand-icon"><Leaf size={19} /></span><div><strong>mesa</strong><small>COMER BIEN, JUNTOS</small></div></div>
           <nav>
@@ -72,10 +79,19 @@ export default function DashboardLayout({ children, email, tab, onTabChange, dat
               <form action="/auth/signout" method="post" className="signout-form"><button className="text-button" type="submit">Cerrar sesión</button></form>
             </div>
           </header>
+          {importing && !isBlocking && (
+            <div className="import-status-banner" role="status" aria-live="polite">
+              {importProgress || "Importando PDF…"}
+            </div>
+          )}
           {children}
         </main>
       </div>
-      {(importing || persistingUpload) && <div className="workspace-save-overlay" role="status">{persistingUpload ? "Guardando el borrador compartido…" : importProgress || "Importando el PDF…"}</div>}
+      {isBlocking && (
+        <div className="workspace-save-overlay" role="status">
+          {blockingOverlayLabel(persistingUpload, importProgress)}
+        </div>
+      )}
     </>
   );
 }

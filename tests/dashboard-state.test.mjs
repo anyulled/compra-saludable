@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearPendingPlanLocks, collectDraftDocumentPaths, inferNoticeTone, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
+import {
+  clearPendingPlanLocks,
+  collectDraftDocumentPaths,
+  inferNoticeTone,
+  pdfFailureMessages,
+  profileObjectivesComplete,
+  removeProductById,
+  removeRecipeById,
+  resetRecipesState,
+  updateChosenIngredient,
+  updateFullRecipe,
+  withPlanLock,
+  withShoppingCheck,
+} from "../lib/dashboard-state.mjs";
 
 test("exige los cuatro objetivos para habilitar la generación del menú", () => {
   const complete = { calories: 1800, protein: 90, carbs: 180, fat: 60 };
@@ -113,4 +126,37 @@ test("collectDraftDocumentPaths extrae y deduplica rutas de documentos válidas"
     ]),
     ["h1/doc1.pdf", "h1/doc2.pdf"],
   );
+});
+
+test("edita o elimina recetas y productos individuales preservando integridad", () => {
+  const state = {
+    products: [{ id: "p1", name: "Arroz" }, { id: "p2", name: "Sal" }],
+    recipes: [
+      { id: "r1", name: "Arroz con sal", approved: true, ingredients: [{ name: "Arroz", productId: "p1" }, { name: "Sal", productId: "p2" }] },
+      { id: "r2", name: "Sopa", approved: true, ingredients: [{ name: "Sal", productId: "p2" }] },
+    ],
+    plan: [{ day: 0, meal: "Comida", recipeId: "r1", portions: [1, 1] }],
+    planLocks: [{ day: 0, meal: "Comida", recipeId: "r1" }, { day: 1, meal: "Cena", recipeId: "r2" }],
+    planDirty: false,
+    confirmed: true,
+  };
+  const updated = updateFullRecipe(state, { ...state.recipes[0], name: "Arroz mejorado", approved: false });
+  assert.equal(updated.recipes[0].name, "Arroz mejorado");
+  assert.equal(updated.recipes[0].approved, true);
+
+  const removedUnused = removeRecipeById(state, "r2");
+  assert.equal(removedUnused.recipes.length, 1);
+  assert.equal(removedUnused.planLocks.length, 1);
+  assert.equal(removedUnused.planDirty, false);
+  assert.equal(removedUnused.confirmed, true);
+
+  const removedUsed = removeRecipeById(state, "r1");
+  assert.equal(removedUsed.recipes.length, 1);
+  assert.equal(removedUsed.planDirty, true);
+  assert.equal(removedUsed.confirmed, false);
+
+  const removedProduct = removeProductById(state, "p1");
+  assert.deepEqual(removedProduct.products.map((p) => p.id), ["p2"]);
+  assert.equal(removedProduct.recipes[0].ingredients[0].productId, undefined);
+  assert.equal(removedProduct.recipes[0].ingredients[1].productId, "p2");
 });

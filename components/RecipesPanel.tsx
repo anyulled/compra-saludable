@@ -41,12 +41,80 @@ type Props = {
   chooseIngredientProduct: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
   retryIngredientSearch: (recipe: Recipe, ingredientIndex: number) => void;
   resetRecipes: () => void;
+  editingRecipeId?: string | null;
+  onEditRecipe?: (recipe: Recipe) => void;
+  onCancelEdit?: () => void;
+  onDeleteRecipe?: (recipe: Recipe) => void;
 };
 
+function ReviewArea({
+  split,
+  draftCard,
+  suggestions,
+  setRecipe,
+  entryCard,
+}: {
+  split: boolean;
+  draftCard: React.ReactNode;
+  suggestions: ReturnType<typeof extractRecipe> | null;
+  setRecipe: React.Dispatch<React.SetStateAction<Recipe>>;
+  entryCard: React.ReactNode;
+}) {
+  const suggestionsCard = suggestions ? <RecipeSuggestions suggestions={suggestions} setRecipe={setRecipe} /> : null;
+  if (split) {
+    return (
+      <div className="review-split">
+        <div className="review-split-pdf">{draftCard}</div>
+        <div className="review-split-form">
+          {suggestionsCard}
+          {entryCard}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      {draftCard}
+      {suggestionsCard}
+      {entryCard}
+    </>
+  );
+}
+
 export default function RecipesPanel(props: Props) {
-  const { data, recipe, setRecipe, importing, importProgress, importJobs, uploadPdf, selectedDraft, setSelectedDraft, suggestions, preview, setPreview, openingDocument, openDocument, setMessage, setPageStatus, reviewDraft, reviewConfirmed, setReviewConfirmed, addRecipe, updateRecipe, chooseIngredientProduct, retryIngredientSearch, resetRecipes } = props;
-  const hasResetData = data.recipes.length > 0 || Boolean(data.drafts?.length);
-  const openManualByDefault = Boolean(selectedDraft || data.recipes.length === 0 || suggestions);
+  const { data, recipe, setRecipe, importing, importProgress, importJobs, uploadPdf, selectedDraft, setSelectedDraft, suggestions, preview, setPreview, openingDocument, openDocument, setMessage, setPageStatus, reviewDraft, reviewConfirmed, setReviewConfirmed, addRecipe, updateRecipe, chooseIngredientProduct, retryIngredientSearch, resetRecipes, editingRecipeId, onEditRecipe, onCancelEdit, onDeleteRecipe } = props;
+  const drafts = data.drafts || [];
+  const hasResetData = data.recipes.length > 0 || drafts.length > 0;
+  const openManualByDefault = Boolean(editingRecipeId || selectedDraft || data.recipes.length === 0 || suggestions);
+  const draftCard = (
+    <DraftOriginalCard
+      drafts={drafts}
+      selectedDraft={selectedDraft}
+      preview={preview}
+      setPreview={setPreview}
+      openingDocument={openingDocument}
+      openDocument={openDocument}
+      setMessage={setMessage}
+    />
+  );
+  const entryCard = (
+    <details className="disclosure-card" open={openManualByDefault}>
+      <summary>Añadir o revisar receta manualmente</summary>
+      <div className="disclosure-body">
+        <RecipeEntryForm
+          recipe={recipe}
+          setRecipe={setRecipe}
+          products={data.products}
+          selectedDraft={selectedDraft}
+          reviewConfirmed={reviewConfirmed}
+          setReviewConfirmed={setReviewConfirmed}
+          addRecipe={addRecipe}
+          editingRecipeId={editingRecipeId}
+          onCancelEdit={onCancelEdit}
+        />
+      </div>
+    </details>
+  );
   return (
     <>
       <div className="eyebrow muted">RECETARIO</div>
@@ -57,22 +125,21 @@ export default function RecipesPanel(props: Props) {
           : "Añadid vuestras primeras recetas o importad un recetario en PDF."}
       </p>
       <IngredientProductResolver recipes={data.recipes} onChoose={chooseIngredientProduct} onRetry={retryIngredientSearch} />
-      <DraftOriginalCard drafts={data.drafts || []} selectedDraft={selectedDraft} preview={preview} setPreview={setPreview} openingDocument={openingDocument} openDocument={openDocument} setMessage={setMessage} />
-      {suggestions && <RecipeSuggestions suggestions={suggestions} setRecipe={setRecipe} />}
-      <details className="disclosure-card" open={openManualByDefault}>
-        <summary>Añadir o revisar receta manualmente</summary>
-        <div className="disclosure-body">
-          <RecipeEntryForm recipe={recipe} setRecipe={setRecipe} products={data.products} selectedDraft={selectedDraft} reviewConfirmed={reviewConfirmed} setReviewConfirmed={setReviewConfirmed} addRecipe={addRecipe} />
-        </div>
-      </details>
+      <ReviewArea
+        split={Boolean(selectedDraft || preview)}
+        draftCard={draftCard}
+        suggestions={suggestions}
+        setRecipe={setRecipe}
+        entryCard={entryCard}
+      />
       <details className="disclosure-card" open={importing || importJobs.length > 0 || data.recipes.length === 0}>
         <summary>Importar recetario en PDF</summary>
         <div className="disclosure-body">
           <RecipeImportCard importing={importing} progress={importProgress} jobs={importJobs} upload={uploadPdf} />
         </div>
       </details>
-      <DraftReviewList drafts={data.drafts || []} recipes={data.recipes} selectedDraft={selectedDraft} review={reviewDraft} setStatus={setPageStatus} setSelectedDraft={setSelectedDraft} />
-      <SavedRecipesList recipes={data.recipes} update={updateRecipe} />
+      <DraftReviewList drafts={drafts} recipes={data.recipes} selectedDraft={selectedDraft} review={reviewDraft} setStatus={setPageStatus} setSelectedDraft={setSelectedDraft} />
+      <SavedRecipesList recipes={data.recipes} update={updateRecipe} onEdit={onEditRecipe} onDelete={onDeleteRecipe} />
       <details className="disclosure-card disclosure-danger">
         <summary>Gestión del recetario (zona delicada)</summary>
         <div className="disclosure-body">

@@ -56,8 +56,36 @@ const evidence = [
   },
 ];
 
-function ReadinessStrip({ data, navigate }: { data?: State; navigate: Props["navigate"] }) {
+function profileStatusCopy(profilesReady: boolean, hasRestrictions: boolean) {
+  if (hasRestrictions) {
+    return {
+      title: "Restricciones bloquean el menú",
+      description: "Quitad o revisad alergias en Perfiles para poder generar el menú.",
+    };
+  }
+  if (profilesReady) {
+    return {
+      title: "Objetivos listos",
+      description: "Los dos perfiles están preparados.",
+    };
+  }
+  return {
+    title: "Faltan objetivos",
+    description: "Configurad edad, peso y objetivos diarios.",
+  };
+}
+
+function ReadinessStrip({
+  data,
+  hasRestrictions,
+  navigate,
+}: {
+  data?: State;
+  hasRestrictions: boolean;
+  navigate: Props["navigate"];
+}) {
   const profilesReady = Boolean(data && data.profiles.every(profileObjectivesComplete));
+  const profileCopy = profileStatusCopy(profilesReady, hasRestrictions);
   const recipesCount = data?.recipes.length ?? 0;
   const planCount = data?.plan.length ?? 0;
   return (
@@ -65,8 +93,8 @@ function ReadinessStrip({ data, navigate }: { data?: State; navigate: Props["nav
       <article className="status-card">
         <span className="status-icon"><Users size={18} /></span>
         <small>01 · PERFILES</small>
-        <h3>{profilesReady ? "Objetivos listos" : "Faltan objetivos"}</h3>
-        <p>{profilesReady ? "Los dos perfiles están preparados." : "Configurad edad, peso y objetivos diarios."}</p>
+        <h3>{profileCopy.title}</h3>
+        <p>{profileCopy.description}</p>
         <button className="secondary" onClick={() => navigate("Perfiles")}>Revisar perfiles <ArrowRight size={14} /></button>
       </article>
       <article className="status-card">
@@ -88,7 +116,10 @@ function ReadinessStrip({ data, navigate }: { data?: State; navigate: Props["nav
 }
 
 export default function WellnessHome({ navigate, data }: Props) {
-  const readyForMenu = Boolean(data && data.profiles.every(profileObjectivesComplete) && data.recipes.length > 0);
+  const hasRestrictions = Boolean(data?.profiles.some((p) => p.restrictions?.trim()));
+  const readyForMenu = Boolean(
+    data && data.profiles.every(profileObjectivesComplete) && !hasRestrictions && data.recipes.length > 0,
+  );
   return (
     <div className="wellness-home">
       <section className="wellness-hero">
@@ -138,7 +169,7 @@ export default function WellnessHome({ navigate, data }: Props) {
         </div>
       </section>
 
-      <ReadinessStrip data={data} navigate={navigate} />
+      <ReadinessStrip data={data} hasRestrictions={hasRestrictions} navigate={navigate} />
 
       <details className="disclosure-card">
         <summary>Ver criterios de salud y cómo funciona Mesa</summary>

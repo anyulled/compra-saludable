@@ -41,6 +41,63 @@ function PlanNoticeBanner({ notice }: { notice?: string }) {
   );
 }
 
+function hasProfileRestrictions(data: State) {
+  return data.profiles.some((profile) => Boolean(profile.restrictions?.trim()));
+}
+
+function menuPrerequisiteIssues(data: State, ready: boolean) {
+  const issues: string[] = [];
+  if (!ready) issues.push("Faltan los objetivos diarios de ambos perfiles.");
+  if (hasProfileRestrictions(data)) {
+    issues.push("Hay alergias o restricciones escritas en Perfiles; el menú automático está bloqueado hasta resolverlas.");
+  }
+  if (data.recipes.length === 0) {
+    issues.push("Añadid al menos una receta revisada para poder generar el menú.");
+  }
+  return issues;
+}
+
+function MenuPrerequisitesBanner({
+  issues,
+  ready,
+  hasRestrictions,
+  hasRecipes,
+  onNavigate,
+}: {
+  issues: string[];
+  ready: boolean;
+  hasRestrictions: boolean;
+  hasRecipes: boolean;
+  onNavigate?: (tab: "Perfiles" | "Recetas") => void;
+}) {
+  if (issues.length === 0) return null;
+  const showProfiles = !ready || hasRestrictions;
+  const showRecipes = !hasRecipes;
+  return (
+    <div className="warning" role="status">
+      <div>
+        {issues.map((issue) => (
+          <div key={issue}>{issue}</div>
+        ))}
+        {onNavigate && (showProfiles || showRecipes) && (
+          <div className="prereq-actions">
+            {showProfiles && (
+              <button type="button" className="secondary" onClick={() => onNavigate("Perfiles")}>
+                Ir a Perfiles
+              </button>
+            )}
+            {showRecipes && (
+              <button type="button" className="secondary" onClick={() => onNavigate("Recetas")}>
+                Ir a Recetas
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function generateButtonLabel(busy: boolean, hasPlan: boolean) {
   if (busy) return "Calculando…";
   return hasPlan ? "Volver a generar menú" : "Generar menú";
@@ -75,7 +132,7 @@ function PlanContent({ data, busy, stale, dirty, onUpdateLock, onDiscardPending,
   );
 }
 
-export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcSeconds, onCancel, stale, dirty, onGenerate, onUpdateOptions, onUpdateLock, onDiscardPending, onConfirm }: {
+export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcSeconds, onCancel, stale, dirty, onGenerate, onUpdateOptions, onUpdateLock, onDiscardPending, onConfirm, onNavigate }: {
   data: State;
   ready: boolean;
   busy: boolean;
@@ -89,7 +146,11 @@ export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcS
   onUpdateLock: (day: number, meal: Meal, recipeId: string | null) => void;
   onDiscardPending?: () => void;
   onConfirm: () => void;
+  onNavigate?: (tab: "Perfiles" | "Recetas") => void;
 }) {
+  const hasRestrictions = hasProfileRestrictions(data);
+  const issues = menuPrerequisiteIssues(data, ready);
+  const canGenerate = issues.length === 0;
   return (
     <>
       <div className="eyebrow muted">VUESTRO PLAN</div>
@@ -98,11 +159,20 @@ export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcS
       <div className="toolbar">
         <span>{ready ? "Perfiles listos" : "Completad los objetivos de ambos perfiles"} · {data.recipes.length} recetas</span>
         <div className="toolbar-actions">
-          <button className="primary" disabled={busy} onClick={onGenerate}>
+          <button className="primary" disabled={busy || !canGenerate} onClick={onGenerate}>
             {generateButtonLabel(busy, data.plan.length > 0)} <Sparkles size={17} />
           </button>
         </div>
       </div>
+      {!canGenerate && !busy && (
+        <MenuPrerequisitesBanner
+          issues={issues}
+          ready={ready}
+          hasRestrictions={hasRestrictions}
+          hasRecipes={data.recipes.length > 0}
+          onNavigate={onNavigate}
+        />
+      )}
       {busy && (
         <div className="calc-status" role="status" aria-live="polite">
           <span>{calcStatus || "Calculando el menú óptimo…"} · {calcSeconds ?? 0} s</span>

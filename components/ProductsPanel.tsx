@@ -38,14 +38,23 @@ function ProductEntry({ value, onChange, onAdd }: {
   );
 }
 
-function ProductRow({ product, update }: {
+function updatePositiveField(
+  id: string,
+  field: "size" | "stock" | "price",
+  raw: string,
+  update: (id: string, patch: Partial<Product>) => void,
+) {
+  if (raw === "") return;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value >= 0) update(id, { [field]: value });
+}
+
+function ProductRow({ product, update, onDelete }: {
   product: Product;
   update: (id: string, patch: Partial<Product>) => void;
+  onDelete?: (product: Product) => void;
 }) {
-  const updateNumber = (field: "stock" | "price", raw: string) => {
-    const value = Number(raw);
-    if (raw !== "" && Number.isFinite(value) && value >= 0) update(product.id, { [field]: value });
-  };
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   return (
     <div className="list-row product-card">
       <div className="product-card-body">
@@ -58,10 +67,41 @@ function ProductRow({ product, update }: {
         </div>
         <details className="product-details">
           <summary>Editar existencias o precio</summary>
-          <div className="form-grid three product-details-body">
-            <Field label={`Existencias actuales (${product.unit})`}><input type="number" min="0" step="0.1" value={product.stock} onChange={(e) => updateNumber("stock", e.target.value)} /></Field>
-            <Field label="Precio por envase (€)"><input type="number" min="0" step="0.01" value={product.price} onChange={(e) => updateNumber("price", e.target.value)} /></Field>
-            <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+          <div className="product-details-body">
+            <div className="form-grid three">
+              <Field label="Nombre"><input value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
+              <Field label="Tamaño del envase"><input type="number" min="0" step="0.1" value={product.size} onChange={(e) => updatePositiveField(product.id, "size", e.target.value, update)} /></Field>
+              <Field label="Unidad"><select value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
+              <Field label={`Existencias actuales (${product.unit})`}><input type="number" min="0" step="0.1" value={product.stock} onChange={(e) => updatePositiveField(product.id, "stock", e.target.value, update)} /></Field>
+              <Field label="Precio por envase (€)"><input type="number" min="0" step="0.01" value={product.price} onChange={(e) => updatePositiveField(product.id, "price", e.target.value, update)} /></Field>
+              <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+            </div>
+            {onDelete && (
+              <div className="row-actions">
+                {!confirmingDelete ? (
+                  <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
+                    Eliminar producto
+                  </button>
+                ) : (
+                  <span className="confirm-inline">
+                    <span>¿Eliminar?</span>
+                    <button
+                      type="button"
+                      className="secondary danger-button"
+                      onClick={() => {
+                        setConfirmingDelete(false);
+                        onDelete(product);
+                      }}
+                    >
+                      Confirmar
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
+                      Cancelar
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </details>
       </div>
@@ -69,7 +109,7 @@ function ProductRow({ product, update }: {
   );
 }
 
-export default function ProductsPanel({ products, product, setProduct, query, setQuery, busy, onLookup, onAdd, onUpdate }: {
+export default function ProductsPanel({ products, product, setProduct, query, setQuery, busy, onLookup, onAdd, onUpdate, onDelete }: {
   products: Product[];
   product: Product;
   setProduct: (product: Product) => void;
@@ -79,6 +119,7 @@ export default function ProductsPanel({ products, product, setProduct, query, se
   onLookup: () => void;
   onAdd: () => void;
   onUpdate: (id: string, patch: Partial<Product>) => void;
+  onDelete?: (product: Product) => void;
 }) {
   const [filter, setFilter] = useState("");
   const search = filter.trim().toLocaleLowerCase("es");
@@ -122,7 +163,7 @@ export default function ProductsPanel({ products, product, setProduct, query, se
             {visible.length === 0 ? (
               <p className="help">No hay productos que coincidan con la búsqueda.</p>
             ) : (
-              visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} />)
+              visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} onDelete={onDelete} />)
             )}
           </div>
         </section>

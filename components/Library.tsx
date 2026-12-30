@@ -8,7 +8,6 @@ type Props = {
   data: State;
   review: (draft: RecipeDraft) => void;
   approveDocument: (id: string) => void;
-  onResetRecipes?: () => void;
 };
 const labels: Record<string, string> = {
   pending: "Pendiente",
@@ -16,21 +15,8 @@ const labels: Record<string, string> = {
   ready: "Revisado · pendiente de aprobar",
   approved: "Aprobado",
 };
-function LibraryResetButton({ onReset, visible }: { onReset?: () => void; visible: boolean }) {
-  if (!onReset || !visible) return null;
-  return (
-    <button
-      type="button"
-      className="text-button"
-      style={{ color: "#c68c78", whiteSpace: "nowrap" }}
-      onClick={onReset}
-    >
-      Restablecer recetas
-    </button>
-  );
-}
 
-export default function Library({ data, review, approveDocument, onResetRecipes }: Props) {
+export default function Library({ data, review, approveDocument }: Props) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const documents = summarizeImports(
@@ -54,7 +40,6 @@ export default function Library({ data, review, approveDocument, onResetRecipes 
       (filter === "all" || filter === (r.approved ? "approved" : "pending")) &&
       match(r.name),
   );
-  const hasResetData = data.recipes.length > 0 || Boolean(data.drafts?.length);
   return (
     <>
       <div className="eyebrow muted">VUESTRA COLECCIÓN</div>
@@ -75,7 +60,6 @@ export default function Library({ data, review, approveDocument, onResetRecipes 
               revisión de cada receta.
             </p>
           </div>
-          <LibraryResetButton onReset={onResetRecipes} visible={hasResetData} />
         </div>
         {documents.length === 0 ? (
           <p className="help">Todavía no hay archivos importados.</p>
