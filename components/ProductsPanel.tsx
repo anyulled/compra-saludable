@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { PackagePlus, Plus } from "lucide-react";
 import type { Product } from "../lib/types";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -14,6 +14,69 @@ function NumberField({ label, value, onChange, step = "1" }: {
   step?: string;
 }) {
   return <Field label={label}><input type="number" min="0" step={step} value={value || ""} onChange={(event) => onChange(Number(event.target.value) || 0)} /></Field>;
+}
+
+function positiveOrZero(value: number): number | null {
+  if (value >= 0) return value;
+  return null;
+}
+
+function parseFiniteNonNegative(value: number): number | null {
+  if (Number.isFinite(value)) return positiveOrZero(value);
+  return null;
+}
+
+function parseNonNegative(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  return parseFiniteNonNegative(Number(raw));
+}
+
+function DraftNumberInput({
+  value,
+  step = "0.1",
+  className,
+  style,
+  fallback = 0,
+  onCommit,
+}: {
+  value: number;
+  step?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  fallback?: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [lastSynced, setLastSynced] = useState(value);
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(String(value));
+  }
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const next = parseNonNegative(raw);
+    if (next !== null) onCommit(next);
+  };
+
+  const handleBlur = () => {
+    const next = parseNonNegative(draft) ?? fallback;
+    setDraft(String(next));
+    onCommit(next);
+  };
+
+  return (
+    <input
+      type="number"
+      min="0"
+      step={step}
+      className={className}
+      style={style}
+      value={draft}
+      onChange={(event) => handleChange(event.target.value)}
+      onBlur={handleBlur}
+    />
+  );
 }
 
 function ProductEntry({ value, onChange, onAdd }: {
@@ -38,15 +101,41 @@ function ProductEntry({ value, onChange, onAdd }: {
   );
 }
 
-function updatePositiveField(
-  id: string,
-  field: "size" | "stock" | "price",
-  raw: string,
-  update: (id: string, patch: Partial<Product>) => void,
-) {
-  if (raw === "") return;
-  const value = Number(raw);
-  if (Number.isFinite(value) && value >= 0) update(id, { [field]: value });
+function ProductDeleteControls({ product, onDelete }: {
+  product: Product;
+  onDelete?: (product: Product) => void;
+}) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  if (!onDelete) return null;
+  if (!confirmingDelete) {
+    return (
+      <div className="row-actions">
+        <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
+          Eliminar producto
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="row-actions">
+      <span className="confirm-inline">
+        <span>¿Eliminar?</span>
+        <button
+          type="button"
+          className="secondary danger-button"
+          onClick={() => {
+            setConfirmingDelete(false);
+            onDelete(product);
+          }}
+        >
+          Confirmar
+        </button>
+        <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
+          Cancelar
+        </button>
+      </span>
+    </div>
+  );
 }
 
 function ProductRow({ product, update, onDelete }: {
@@ -54,7 +143,6 @@ function ProductRow({ product, update, onDelete }: {
   update: (id: string, patch: Partial<Product>) => void;
   onDelete?: (product: Product) => void;
 }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   return (
     <div className="list-row product-card">
       <div className="product-card-body">
@@ -63,45 +151,31 @@ function ProductRow({ product, update, onDelete }: {
             <strong>{product.name}</strong>
             <p>{product.size} {product.unit} / envase · {product.stock} {product.unit} en casa</p>
           </div>
-          <b>{product.price.toFixed(2)} €</b>
+          <div className="row-actions">
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Existencias</span>
+              <DraftNumberInput
+                value={product.stock}
+                className="inline-stock-input"
+                style={{ width: "84px" }}
+                onCommit={(stock) => update(product.id, { stock })}
+              />
+            </label>
+            <b>{product.price.toFixed(2)} €</b>
+          </div>
         </div>
         <details className="product-details">
           <summary>Editar existencias o precio</summary>
           <div className="product-details-body">
             <div className="form-grid three">
               <Field label="Nombre"><input value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
-              <Field label="Tamaño del envase"><input type="number" min="0" step="0.1" value={product.size} onChange={(e) => updatePositiveField(product.id, "size", e.target.value, update)} /></Field>
+              <Field label="Tamaño del envase"><DraftNumberInput value={product.size} fallback={product.size} onCommit={(size) => update(product.id, { size })} /></Field>
               <Field label="Unidad"><select value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
-              <Field label={`Existencias actuales (${product.unit})`}><input type="number" min="0" step="0.1" value={product.stock} onChange={(e) => updatePositiveField(product.id, "stock", e.target.value, update)} /></Field>
-              <Field label="Precio por envase (€)"><input type="number" min="0" step="0.01" value={product.price} onChange={(e) => updatePositiveField(product.id, "price", e.target.value, update)} /></Field>
+              <Field label={`Existencias actuales (${product.unit})`}><DraftNumberInput value={product.stock} onCommit={(stock) => update(product.id, { stock })} /></Field>
+              <Field label="Precio por envase (€)"><DraftNumberInput value={product.price} step="0.01" onCommit={(price) => update(product.id, { price })} /></Field>
               <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
             </div>
-            {onDelete && (
-              <div className="row-actions">
-                {!confirmingDelete ? (
-                  <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
-                    Eliminar producto
-                  </button>
-                ) : (
-                  <span className="confirm-inline">
-                    <span>¿Eliminar?</span>
-                    <button
-                      type="button"
-                      className="secondary danger-button"
-                      onClick={() => {
-                        setConfirmingDelete(false);
-                        onDelete(product);
-                      }}
-                    >
-                      Confirmar
-                    </button>
-                    <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
-                      Cancelar
-                    </button>
-                  </span>
-                )}
-              </div>
-            )}
+            <ProductDeleteControls product={product} onDelete={onDelete} />
           </div>
         </details>
       </div>
@@ -136,7 +210,7 @@ export default function ProductsPanel({ products, product, setProduct, query, se
         <div className="disclosure-body">
           <section className="card">
             <h2>Consultar Mercadona</h2>
-            <p className="help">Pega el enlace o identificador de un producto (precios orientativos para 08191).</p>
+            <p className="help">Pega el enlace de tienda.mercadona.es o el número final del producto (precios orientativos de Mercadona · CP 08191).</p>
             <div className="lookup">
               <input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" />
               <button className="secondary" disabled={busy} onClick={onLookup}>{busy ? "Consultando…" : "Consultar producto"}</button>
@@ -145,7 +219,15 @@ export default function ProductsPanel({ products, product, setProduct, query, se
           <ProductEntry value={product} onChange={setProduct} onAdd={onAdd} />
         </div>
       </details>
-      {products.length > 0 && (
+      {products.length === 0 ? (
+        <div className="empty">
+          <PackagePlus size={28} />
+          <h2>Vuestra despensa está vacía.</h2>
+          <p>
+            Añadid productos manualmente o consultad precios en Mercadona arriba para empezar a calcular el coste real y aprovechar lo que ya tenéis en casa.
+          </p>
+        </div>
+      ) : (
         <section className="card">
           <div className="card-head">
             <h2>En el catálogo ({visible.length})</h2>

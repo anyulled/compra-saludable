@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { nutrients } from "../lib/nutrients.mjs";
 import { daySummary } from "../lib/plan-review.mjs";
-import type { State, Meal } from "../lib/types";
+import type { State, Meal, Recipe } from "../lib/types";
 
 type ExtraNutrient = (typeof nutrients)[number];
 type DailySummary = NonNullable<ReturnType<typeof daySummary>>;
@@ -34,30 +34,38 @@ function visibleDayIndexes(filter: WeekFilter) {
   return Array.from({ length: 14 }, (_, index) => index);
 }
 
-function validCandidates(data: State, meal: Meal) {
-  return data.recipes.filter(
-    (r) =>
-      r.approved &&
-      r.meal === meal &&
-      typeof r.sodiumMg === "number" &&
-      Number.isFinite(r.sodiumMg) &&
-      r.sodiumMg >= 0 &&
-      nutrients.every(
-        (n) =>
-          !data.profiles.some(
-            (p) =>
-              p.nutritionGoals?.[n.goal as keyof NonNullable<typeof p.nutritionGoals>] != null,
-          ) ||
-          (typeof r[n.key as keyof typeof r] === "number" &&
-            Number.isFinite(r[n.key as keyof typeof r]) &&
-            Number(r[n.key as keyof typeof r]) >= 0),
-      ),
+function hasValidNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isNutrientRequired(data: State, goalKey: string) {
+  return data.profiles.some(
+    (p) => p.nutritionGoals?.[goalKey as keyof NonNullable<typeof p.nutritionGoals>] != null,
   );
+}
+
+function hasRequiredNutrients(data: State, recipe: Recipe) {
+  if (!hasValidNumber(recipe.sodiumMg)) return false;
+  return nutrients.every(
+    (n) => !isNutrientRequired(data, n.goal) || hasValidNumber(recipe[n.key as keyof Recipe]),
+  );
+}
+
+function isApprovedForMeal(recipe: Recipe, meal: Meal) {
+  return recipe.approved && recipe.meal === meal;
+}
+
+function validCandidates(data: State, meal: Meal) {
+  return data.recipes.filter((r) => isApprovedForMeal(r, meal) && hasRequiredNutrients(data, r));
+}
+
+function excludedCandidates(data: State, meal: Meal) {
+  return data.recipes.filter((r) => isApprovedForMeal(r, meal) && !hasRequiredNutrients(data, r));
 }
 
 function DayNutrition({ data, day }: { data: State; day: number }) {
   return (
-    <div className="daily-nutrition">
+    <div className="daily-nutrition tabular-nums" style={{ fontVariantNumeric: "tabular-nums" }}>
       <strong>Resumen diario</strong>
       {data.profiles.map((profile, i) => {
         const sum = daySummary(data.plan, data.recipes, day, i);
@@ -101,24 +109,74 @@ type Props = {
   onDiscardPending?: () => void;
 };
 
+type MealRowProps = {
+  data: State;
+  day: number;
+  item: State["plan"][number];
+  busy: boolean;
+  updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+};
+
+function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
+  const lock = (data.planLocks || []).find((l) => l.day === day && l.meal === item.meal);
+  const candidates = validCandidates(data, item.meal);
+  const excluded = excludedCandidates(data, item.meal);
+  return (
+    <div className="meal">
+      <span>{item.meal}</span>
+      <label className="meal-choice">
+        <span className="sr-only">Receta para día {day + 1}, {item.meal}</span>
+        <select disabled={busy} value={lock?.recipeId || item.recipeId} onChange={(e) => updateLock(day, item.meal, e.target.value)}>
+          <optgroup label="Listas para planificar">
+            {candidates.map((r) => (
+              <option value={r.id} key={r.id}>{r.name}</option>
+            ))}
+          </optgroup>
+          {excluded.length > 0 && (
+            <optgroup label="Requieren datos de sodio o nutrientes">
+              {excluded.map((r) => (
+                <option value={r.id} key={r.id} disabled>{r.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      <label className="lock-choice">
+        <input type="checkbox" disabled={busy} checked={!!lock} onChange={(e) => updateLock(day, item.meal, e.target.checked ? item.recipeId : null)} /> Fijar receta
+      </label>
+      <p>{data.profiles.map((p, i) => `${p.name}: ${item.portions[i]} r.`).join(" · ")}</p>
+      {lock && lock.recipeId !== item.recipeId && <p>Selección pendiente de recalcular.</p>}
+    </div>
+  );
+}
+
+function ReviewPendingWarning({ stale, dirty, onDiscardPending }: {
+  stale: boolean;
+  dirty: boolean;
+  onDiscardPending?: () => void;
+}) {
+  if (!dirty && !stale) return null;
+  return (
+    <div className="warning" role="status">
+      <span>
+        {stale ? "Los datos usados para este menú han cambiado. " : ""}
+        {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
+      </span>
+      {dirty && onDiscardPending && (
+        <button type="button" className="text-button" onClick={onDiscardPending}>
+          Descartar cambios
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function MenuReview({ data, busy, stale, dirty, updateLock, onDiscardPending }: Props) {
   const [week, setWeek] = useState<WeekFilter>("week1");
   const days = visibleDayIndexes(week);
   return (
     <>
-      {(dirty || stale) && (
-        <div className="warning" role="status">
-          <span>
-            {stale ? "Los datos usados para este menú han cambiado. " : ""}
-            {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
-          </span>
-          {dirty && onDiscardPending && (
-            <button type="button" className="text-button" onClick={onDiscardPending}>
-              Descartar cambios
-            </button>
-          )}
-        </div>
-      )}
+      <ReviewPendingWarning stale={stale} dirty={dirty} onDiscardPending={onDiscardPending} />
       <div className="week-tabs" role="group" aria-label="Filtrar días del menú">
         <button type="button" aria-pressed={week === "week1"} className={week === "week1" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week1")}>Semana 1 (días 1–7)</button>
         <button type="button" aria-pressed={week === "week2"} className={week === "week2" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week2")}>Semana 2 (días 8–14)</button>
@@ -130,28 +188,9 @@ export default function MenuReview({ data, busy, stale, dirty, updateLock, onDis
             <small>DÍA {String(day + 1).padStart(2, "0")}</small>
             {data.plan
               .filter((x) => x.day === day)
-              .map((item) => {
-                const lock = (data.planLocks || []).find((l) => l.day === day && l.meal === item.meal);
-                const candidates = validCandidates(data, item.meal);
-                return (
-                  <div className="meal" key={item.meal}>
-                    <span>{item.meal}</span>
-                    <label className="meal-choice">
-                      <span className="sr-only">Receta para día {day + 1}, {item.meal}</span>
-                      <select disabled={busy} value={lock?.recipeId || item.recipeId} onChange={(e) => updateLock(day, item.meal, e.target.value)}>
-                        {candidates.map((r) => (
-                          <option value={r.id} key={r.id}>{r.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="lock-choice">
-                      <input type="checkbox" disabled={busy} checked={!!lock} onChange={(e) => updateLock(day, item.meal, e.target.checked ? item.recipeId : null)} /> Fijar receta
-                    </label>
-                    <p>{data.profiles.map((p, i) => `${p.name}: ${item.portions[i]} r.`).join(" · ")}</p>
-                    {lock && lock.recipeId !== item.recipeId && <p>Selección pendiente de recalcular.</p>}
-                  </div>
-                );
-              })}
+              .map((item) => (
+                <MealRow key={item.meal} data={data} day={day} item={item} busy={busy} updateLock={updateLock} />
+              ))}
             <DayNutrition data={data} day={day} />
           </section>
         ))}

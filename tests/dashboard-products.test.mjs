@@ -18,7 +18,7 @@ mock.module('next/image', mockOpts({
 const { render, screen, within, fireEvent, cleanup, waitFor } = await import('@testing-library/react');
 const { default: Dashboard } = await import('../app/dashboard.tsx');
 const originalFetch = globalThis.fetch;
-afterEach(() => { cleanup(); localStorage.clear(); globalThis.fetch = originalFetch; });
+afterEach(() => { cleanup(); localStorage.clear(); window.history.replaceState(null, '', '/'); globalThis.fetch = originalFetch; });
 
 function initialWorkspace() {
   const profile = { name: 'A', age: 40, height: 170, weight: 80, sex: 'female', activity: 1.2, calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: '', medicationRisk: 'no', otherSafety: 'no' };
@@ -47,8 +47,9 @@ test('consulta un producto, usa su formato y conserva cambios de despensa', asyn
     return new Response(JSON.stringify({ name: 'Garbanzos cocidos', price: 1.2, size: 400, unit: 'g', source: 'Mercadona', warning: null, published: true, unavailable: false }), { status: 200 });
   });
   render(React.createElement(Dashboard, { email: 'test@example.test', householdId: '00000000-0000-4000-8000-000000000001' }));
-  await screen.findByText(/Una forma más/);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Productos' })[0]);
+  await screen.findByText(/Vuestra mesa,/);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
   fireEvent.change(screen.getByLabelText('Identificador o enlace de Mercadona'), { target: { value: '12345' } });
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto' }));
   await waitFor(() => assert.equal(screen.getByLabelText('Nombre').value, 'Garbanzos cocidos'));
@@ -74,8 +75,9 @@ test('un precio ausente o un fallo de Mercadona aparecen en pantalla', async () 
     return new Response(JSON.stringify({ error: 'Proveedor no disponible' }), { status: 503 });
   });
   render(React.createElement(Dashboard, { email: 'test@example.test', householdId: '00000000-0000-4000-8000-000000000001' }));
-  await screen.findByText(/Una forma más/);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Productos' })[0]);
+  await screen.findByText(/Vuestra mesa,/);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
   fireEvent.change(screen.getByLabelText('Identificador o enlace de Mercadona'), { target: { value: '12345' } });
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto' }));
   assert.ok(await screen.findByText(/Mercadona no devolvió un precio válido/));
@@ -103,11 +105,12 @@ test('no sustituye el menú si cambian los productos durante la optimización', 
     throw Error(`Petición inesperada: ${url}`);
   };
   render(React.createElement(Dashboard, { email: 'test@example.test', householdId: '00000000-0000-4000-8000-000000000001' }));
-  await screen.findByText(/Una forma más/);
+  await screen.findByText(/Vuestra mesa,/);
   fireEvent.click(screen.getAllByRole('button', { name: 'Menú' })[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Generar menú' }));
   await waitFor(() => assert.equal(typeof finishOptimize, 'function'));
-  fireEvent.click(screen.getAllByRole('button', { name: 'Productos' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
   fireEvent.change(screen.getByLabelText('Existencias actuales (g)'), { target: { value: '150' } });
   finishOptimize(new Response(JSON.stringify({ plan: [], shopping: [], leftovers: [] }), { status: 200 }));
   assert.ok(await screen.findByText('Los datos cambiaron durante el cálculo. Vuelve a generar el menú.'));

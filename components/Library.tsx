@@ -1,14 +1,15 @@
 "use client";
 import { useState } from "react";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
-import { summarizeImports, pageStatus } from "../lib/import-status.mjs";
-import type { State, RecipeDraft } from "../lib/types";
+import { documentKey, summarizeImports, pageStatus } from "../lib/import-status.mjs";
+import type { Recipe, RecipeDraft, State } from "../lib/types";
 
 type Props = {
   data: State;
   review: (draft: RecipeDraft) => void;
   approveDocument: (id: string) => void;
 };
+
 const labels: Record<string, string> = {
   pending: "Pendiente",
   reviewing: "En revisión",
@@ -16,29 +17,119 @@ const labels: Record<string, string> = {
   approved: "Aprobado",
 };
 
+function draftStatusText(draft: RecipeDraft) {
+  const status = pageStatus(draft);
+  if (status === "discarded") return "Descartada";
+  if (status === "reviewing") return "En revisión";
+  if (status === "reviewed") return "Revisada · pendiente de aprobar";
+  return "Pendiente";
+}
+
+function isDraftVisible(
+  draft: RecipeDraft,
+  filter: string,
+  approvedDocuments: Record<string, boolean>,
+) {
+  const status = pageStatus(draft);
+  if (filter === "all") return status !== "reviewed";
+  if (filter === "ready") return status === "reviewed" && approvedDocuments[documentKey(draft)] !== true;
+  return status === filter;
+}
+
+function isRecipeVisible(recipe: Recipe, filter: string) {
+  if (filter === "all") return true;
+  return filter === (recipe.approved ? "approved" : "pending");
+}
+
+function DraftRow({ draft, review }: { draft: RecipeDraft; review: (draft: RecipeDraft) => void }) {
+  return (
+    <div className="list-row">
+      <div>
+        <strong>{extractRecipe(draft.text).title || `Página ${draft.page}`}</strong>
+        <p>{`${draft.filename} · página ${draft.page} · ${draftStatusText(draft)}`}</p>
+      </div>
+      <button type="button" className="secondary" onClick={() => review(draft)}>
+        Abrir
+      </button>
+    </div>
+  );
+}
+
+function RecipeStatusRow({ recipe }: { recipe: Recipe }) {
+  return (
+    <div className="list-row">
+      <div>
+        <strong>{recipe.name}</strong>
+        <p>{`${recipe.meal} · ${recipe.calories} kcal por ración`}</p>
+      </div>
+      <span className="status-pill">{recipe.approved ? "Aprobada" : "Pendiente"}</span>
+    </div>
+  );
+}
+
+function LibraryResults({
+  visibleDrafts,
+  visibleRecipes,
+  review,
+}: {
+  visibleDrafts: RecipeDraft[];
+  visibleRecipes: Recipe[];
+  review: (draft: RecipeDraft) => void;
+}) {
+  if (!visibleDrafts.length && !visibleRecipes.length) {
+    return (
+      <>
+        <p className="help">No hay resultados para este filtro.</p>
+        <p className="help">Probad a cambiar el estado o limpiar el texto de búsqueda.</p>
+      </>
+    );
+  }
+  const pendingRecipes = visibleRecipes.filter((recipe) => !recipe.approved);
+  const approvedRecipes = visibleRecipes.filter((recipe) => recipe.approved);
+  return (
+    <>
+      {visibleDrafts.length > 0 && (
+        <>
+          <div className="subheading">PÁGINAS Y BORRADORES</div>
+          {visibleDrafts.map((draft) => (
+            <DraftRow key={draft.id} draft={draft} review={review} />
+          ))}
+        </>
+      )}
+      {pendingRecipes.length > 0 && (
+        <>
+          <div className="subheading">RECETAS PENDIENTES</div>
+          {pendingRecipes.map((recipe) => (
+            <RecipeStatusRow key={recipe.id} recipe={recipe} />
+          ))}
+        </>
+      )}
+      {approvedRecipes.length > 0 && (
+        <>
+          <div className="subheading">RECETAS APROBADAS</div>
+          {approvedRecipes.map((recipe) => (
+            <RecipeStatusRow key={recipe.id} recipe={recipe} />
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 export default function Library({ data, review, approveDocument }: Props) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const documents = summarizeImports(
-    data.drafts || [],
-    data.approvedDocuments || {},
-  );
-  const drafts = (data.drafts || []).filter(
-    (d) => pageStatus(d) !== "reviewed",
-  );
+  const approvedDocuments = data.approvedDocuments || {};
+  const documents = summarizeImports(data.drafts || [], approvedDocuments);
   const search = query.trim().toLocaleLowerCase("es");
   const match = (s: string) => s.toLocaleLowerCase("es").includes(search);
-  const visibleDrafts = drafts.filter(
+  const visibleDrafts = (data.drafts || []).filter(
     (d) =>
-      (filter === "all" || filter === pageStatus(d)) &&
-      match(
-        `${d.filename} ${extractRecipe(d.text).title} ${d.text.slice(0, 200)}`,
-      ),
+      isDraftVisible(d, filter, approvedDocuments) &&
+      match(`${d.filename} ${extractRecipe(d.text).title} ${d.text.slice(0, 200)}`),
   );
   const visibleRecipes = data.recipes.filter(
-    (r) =>
-      (filter === "all" || filter === (r.approved ? "approved" : "pending")) &&
-      match(r.name),
+    (r) => isRecipeVisible(r, filter) && match(r.name),
   );
   return (
     <>
@@ -62,7 +153,9 @@ export default function Library({ data, review, approveDocument }: Props) {
           </div>
         </div>
         {documents.length === 0 ? (
-          <p className="help">Todavía no hay archivos importados.</p>
+          <p className="help">
+            Todavía no hay archivos importados. Subid un PDF desde Recetas para seguir su revisión aquí.
+          </p>
         ) : (
           documents.map((doc) => (
             <div className="list-row" key={doc.id}>
@@ -76,6 +169,7 @@ export default function Library({ data, review, approveDocument }: Props) {
               </div>
               {doc.status === "ready" && (
                 <button
+                  type="button"
                   className="secondary"
                   onClick={() => approveDocument(doc.id)}
                 >
@@ -102,6 +196,7 @@ export default function Library({ data, review, approveDocument }: Props) {
               <option value="all">Todos</option>
               <option value="pending">Pendientes</option>
               <option value="reviewing">En revisión</option>
+              <option value="ready">Revisados · pendientes de aprobar</option>
               <option value="approved">Recetas aprobadas</option>
               <option value="discarded">Descartadas</option>
             </select>
@@ -111,42 +206,11 @@ export default function Library({ data, review, approveDocument }: Props) {
           Las páginas pendientes son borradores: pueden contener varias recetas
           o ninguna. Las recetas aprobadas se muestran por separado.
         </p>
-        {visibleDrafts.map((d) => (
-          <div className="list-row" key={d.id}>
-            <div>
-              <strong>
-                {extractRecipe(d.text).title || `Página ${d.page}`}
-              </strong>
-              <p>
-                {d.filename} · página {d.page} ·{" "}
-                {pageStatus(d) === "discarded"
-                  ? "Descartada"
-                  : pageStatus(d) === "reviewing"
-                    ? "En revisión"
-                    : "Pendiente"}
-              </p>
-            </div>
-            <button className="secondary" onClick={() => review(d)}>
-              Abrir
-            </button>
-          </div>
-        ))}
-        {visibleRecipes.map((r) => (
-          <div className="list-row" key={r.id}>
-            <div>
-              <strong>{r.name}</strong>
-              <p>
-                {r.meal} · {r.calories} kcal por ración
-              </p>
-            </div>
-            <span className="status-pill">
-              {r.approved ? "Aprobada" : "Pendiente"}
-            </span>
-          </div>
-        ))}
-        {!visibleDrafts.length && !visibleRecipes.length && (
-          <p className="help">No hay resultados para este filtro.</p>
-        )}
+        <LibraryResults
+          visibleDrafts={visibleDrafts}
+          visibleRecipes={visibleRecipes}
+          review={review}
+        />
       </section>
     </>
   );

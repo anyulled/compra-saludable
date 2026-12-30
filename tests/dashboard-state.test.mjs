@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import {
   clearPendingPlanLocks,
   collectDraftDocumentPaths,
+  humanizeCalcStatus,
   inferNoticeTone,
   pdfFailureMessages,
+  primaryNavForTab,
   profileObjectivesComplete,
   removeProductById,
   removeRecipeById,
   resetRecipesState,
+  uncheckedShoppingCount,
   updateChosenIngredient,
   updateFullRecipe,
   withPlanLock,
@@ -43,9 +46,17 @@ test("reemplaza o quita la fijación de una comida sin alterar el estado previo"
 
 test("clasifica el tono semántico de los avisos", () => {
   assert.equal(inferNoticeTone("No se pudo guardar."), "error");
-  assert.equal(inferNoticeTone("Cálculo cancelado."), "error");
+  assert.equal(inferNoticeTone("Cálculo cancelado."), "info");
+  assert.equal(inferNoticeTone("Propuesta flexible aplicada."), "warning");
   assert.equal(inferNoticeTone("Menú de 14 días generado."), "success");
   assert.equal(inferNoticeTone("Guardando cambios."), "info");
+  assert.match(humanizeCalcStatus("Ejecutando MILP estricto (WASM)"), /envases/);
+  assert.match(humanizeCalcStatus("Buscando plan flexible"), /alternativa aproximada/);
+  assert.equal(humanizeCalcStatus("Ajustando porciones"), "Ajustando porciones");
+  assert.equal(primaryNavForTab("Biblioteca"), "Recetas");
+  assert.equal(primaryNavForTab("Productos"), "Ajustes");
+  assert.equal(primaryNavForTab("Compra"), "Compra");
+  assert.equal(uncheckedShoppingCount([{ checked: true }, { checked: false }, { checked: false }]), 2);
 });
 
 test("actualiza el checkbox de compra preservando el resto de productos", () => {

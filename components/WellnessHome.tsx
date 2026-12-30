@@ -56,6 +56,24 @@ const evidence = [
   },
 ];
 
+const howItWorksSteps = [
+  {
+    step: "01",
+    title: "Definid objetivos",
+    body: "Calorías, macros y restricciones para las dos personas.",
+  },
+  {
+    step: "02",
+    title: "Reunid vuestro recetario",
+    body: "Importad PDFs o añadid recetas y vinculad productos de Mercadona.",
+  },
+  {
+    step: "03",
+    title: "Optimizad 14 días",
+    body: "Calculamos porciones para aprovechar cada envase entero sin desperdicio.",
+  },
+];
+
 function profileStatusCopy(profilesReady: boolean, hasRestrictions: boolean) {
   if (hasRestrictions) {
     return {
@@ -75,19 +93,45 @@ function profileStatusCopy(profilesReady: boolean, hasRestrictions: boolean) {
   };
 }
 
+function heroCta(profilesReady: boolean, hasRestrictions: boolean, recipesCount: number, planCount: number): {
+  primary: { label: string; destination: Destination };
+  secondary?: { label: string; destination: Destination };
+} {
+  if (!profilesReady || hasRestrictions) {
+    return { primary: { label: "Configurar perfiles", destination: "Perfiles" } };
+  }
+  if (recipesCount === 0) {
+    return { primary: { label: "Añadir recetas", destination: "Recetas" } };
+  }
+  if (planCount === 0) {
+    return { primary: { label: "Generar menú de 14 días", destination: "Menú" } };
+  }
+  return {
+    primary: { label: "Ver lista de la compra", destination: "Compra" },
+    secondary: { label: "Revisar menú", destination: "Menú" },
+  };
+}
+
 function ReadinessStrip({
   data,
+  profilesReady,
   hasRestrictions,
   navigate,
 }: {
   data?: State;
+  profilesReady: boolean;
   hasRestrictions: boolean;
   navigate: Props["navigate"];
 }) {
-  const profilesReady = Boolean(data && data.profiles.every(profileObjectivesComplete));
   const profileCopy = profileStatusCopy(profilesReady, hasRestrictions);
   const recipesCount = data?.recipes.length ?? 0;
-  const planCount = data?.plan.length ?? 0;
+  const plan = data?.plan ?? [];
+  const planCount = plan.length;
+  const uniqueRecipes = new Set(plan.map((item) => item.recipeId)).size;
+  const planTotal = (data?.shopping ?? []).reduce((sum, item) => sum + item.price * item.packages, 0);
+  const planDescription = planCount > 0
+    ? `${uniqueRecipes} recetas distintas · ${planTotal.toFixed(2)} € estimados.`
+    : "Generad 14 días de comidas en un clic.";
   return (
     <section className="status-grid" aria-label="Resumen de vuestra mesa">
       <article className="status-card">
@@ -108,7 +152,7 @@ function ReadinessStrip({
         <span className="status-icon"><CalendarDays size={18} /></span>
         <small>03 · MENÚ Y COMPRA</small>
         <h3>{planCount > 0 ? "Menú creado" : "Por generar"}</h3>
-        <p>{planCount > 0 ? "Revisad los platos y confirmad la lista." : "Generad 14 días de comidas en un clic."}</p>
+        <p>{planDescription}</p>
         <button className="primary" onClick={() => navigate("Menú")}>Explorar el menú <ArrowRight size={14} /></button>
       </article>
     </section>
@@ -117,38 +161,34 @@ function ReadinessStrip({
 
 export default function WellnessHome({ navigate, data }: Props) {
   const hasRestrictions = Boolean(data?.profiles.some((p) => p.restrictions?.trim()));
-  const readyForMenu = Boolean(
-    data && data.profiles.every(profileObjectivesComplete) && !hasRestrictions && data.recipes.length > 0,
-  );
+  const profilesReady = Boolean(data && data.profiles.every(profileObjectivesComplete));
+  const recipesCount = data?.recipes.length ?? 0;
+  const planCount = data?.plan.length ?? 0;
+  const cta = heroCta(profilesReady, hasRestrictions, recipesCount, planCount);
+  const secondaryCta = cta.secondary;
   return (
     <div className="wellness-home">
       <section className="wellness-hero">
         <div className="wellness-hero-copy">
           <div className="wellness-kicker">
-            <span className="kicker-dot" /> VUESTRA GUÍA PARA COMER MEJOR
+            <span className="kicker-dot" /> PANEL OPERATIVO DEL HOGAR
           </div>
           <h1>
-            Una forma más
+            Vuestra mesa,
             <br />
-            <em>tranquila de cuidaros.</em>
+            <em>sin improvisar ni tirar comida.</em>
           </h1>
           <p>
-            Vuestras recetas, una compra inteligente y un plan pensado para las
-            dos personas que se sientan a la mesa.
+            Elegimos recetas repetibles para aprovechar cada envase entero de
+            Mercadona durante 14 días, equilibrando coste y nutrición para dos.
           </p>
           <div className="wellness-actions">
-            {readyForMenu ? (
-              <button className="primary" onClick={() => navigate("Menú")}>
-                Ir a mi menú <ArrowRight size={16} />
-              </button>
-            ) : (
-              <button className="primary" onClick={() => navigate("Perfiles")}>
-                Preparar mis perfiles <ArrowRight size={16} />
-              </button>
-            )}
-            {readyForMenu && (
-              <button className="secondary" onClick={() => navigate("Perfiles")}>
-                Preparar mis perfiles
+            <button className="primary" onClick={() => navigate(cta.primary.destination)}>
+              {cta.primary.label} <ArrowRight size={16} />
+            </button>
+            {secondaryCta && (
+              <button className="secondary" onClick={() => navigate(secondaryCta.destination)}>
+                {secondaryCta.label}
               </button>
             )}
           </div>
@@ -163,16 +203,33 @@ export default function WellnessHome({ navigate, data }: Props) {
           />
         </div>
         <div className="wellness-hero-bottom">
-          <span>01 — PENSADO PARA DOS</span>
+          <span>01 — ENVASES APROVECHADOS</span>
           <span>02 — MENÚ DE 14 DÍAS</span>
-          <span>03 — COMPRA CON SENTIDO</span>
+          <span>03 — COSTE Y NUTRICIÓN</span>
         </div>
       </section>
 
-      <ReadinessStrip data={data} hasRestrictions={hasRestrictions} navigate={navigate} />
+      <ReadinessStrip
+        data={data}
+        profilesReady={profilesReady}
+        hasRestrictions={hasRestrictions}
+        navigate={navigate}
+      />
+
+      <section className="how-it-works" aria-label="Cómo funciona Mesa">
+        <div className="how-it-works-grid">
+          {howItWorksSteps.map((item) => (
+            <article className="how-step" key={item.step}>
+              <small>{item.step}</small>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <details className="disclosure-card">
-        <summary>Ver criterios de salud y cómo funciona Mesa</summary>
+        <summary>Ver criterios nutricionales y referencias médicas</summary>
         <div className="disclosure-body">
           <div className="evidence-grid">
             {evidence.map((item) => {

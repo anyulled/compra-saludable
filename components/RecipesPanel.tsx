@@ -124,6 +124,9 @@ export default function RecipesPanel(props: Props) {
           ? `${data.recipes.length} recetas listas para planificar. Buscad por nombre o tipo de comida, o abrid las secciones de abajo para añadir más.`
           : "Añadid vuestras primeras recetas o importad un recetario en PDF."}
       </p>
+      <p className="help">
+        Archivos y progreso (antes Biblioteca) está disponible en las pestañas superiores de esta vista.
+      </p>
       <IngredientProductResolver recipes={data.recipes} onChoose={chooseIngredientProduct} onRetry={retryIngredientSearch} />
       <ReviewArea
         split={Boolean(selectedDraft || preview)}

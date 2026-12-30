@@ -92,12 +92,22 @@ function DraftRow({ draft, recipes, selectedDraft, review, setStatus, setSelecte
     pageNumber: draft.page,
     method: draft.method,
   });
-  const reasonsLabel = extracted.reviewReasons.length > 0 ? ` · Motivos: ${extracted.reviewReasons.join(", ")}` : "";
   return (
     <div className="list-row">
       <div>
-        <strong>{draft.filename}</strong>
-        <p>Página {draft.page} · {draftMethod(draft.method)} · {extracted.meal} · {draftStatusLabel(draft)}{reasonsLabel} · {draft.text.slice(0, 80) || "Revisa el documento original"}…</p>
+        <div className="recipe-title-row">
+          <strong>{draft.filename}</strong>
+          <div className="badge-row">
+            <span className="status-pill">{`Página ${draft.page}`}</span>
+            <span className="status-pill">{draftMethod(draft.method)}</span>
+            <span className="meal-pill">{extracted.meal}</span>
+            <span className="status-pill">{draftStatusLabel(draft)}</span>
+            {extracted.reviewReasons.length > 0 && (
+              <span className="warn-pill">{extracted.reviewReasons.join(", ")}</span>
+            )}
+          </div>
+        </div>
+        <p className="help">{`${draft.text.slice(0, 80) || "Revisa el documento original"}…`}</p>
       </div>
       <DraftActions draft={draft} hasRecipe={hasRecipe} selected={selectedDraft === draft.id} review={review} setStatus={setStatus} clearSelected={() => selectedDraft === draft.id && setSelectedDraft(null)} />
     </div>
@@ -136,7 +146,7 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
       </summary>
       <div className="disclosure-body">
         {pendingCount === 0 && (
-          <div className="import-summary-banner" style={{ marginBottom: "1rem" }}>
+          <div className="info-banner" role="status">
             <p className="help">
               Todas las páginas importadas han sido procesadas ({drafts.length} páginas: {reviewedCount} recetas listas, {discardedCount} descartadas). No quedan excepciones pendientes de revisión.
             </p>
