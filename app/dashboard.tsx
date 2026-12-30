@@ -16,7 +16,19 @@ import { importPdf } from "../lib/pdf-import";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
 import { getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { mercadonaResultMessage, requireMercadonaPrice } from "../lib/mercadona-lookup.mjs";
-import { clearPendingPlanLocks, collectDraftDocumentPaths, pdfFailureMessages, profileObjectivesComplete, resetRecipesState, updateChosenIngredient, withPlanLock, withShoppingCheck } from "../lib/dashboard-state.mjs";
+import {
+  clearPendingPlanLocks,
+  collectDraftDocumentPaths,
+  pdfFailureMessages,
+  profileObjectivesComplete,
+  removeProductById,
+  removeRecipeById,
+  resetRecipesState,
+  updateChosenIngredient,
+  updateFullRecipe,
+  withPlanLock,
+  withShoppingCheck,
+} from "../lib/dashboard-state.mjs";
 import { isCurrentPdfPreview, isHouseholdPdfPath } from "../lib/pdf-preview-state.mjs";
 import { notifyBatchReady, pdfImportBlockMessage, requestBrowserNotificationPermission, runWithConcurrency } from "../lib/pdf-batch.mjs";
 import type { PdfImportJobView } from "../components/RecipeReviewPanels";
@@ -84,13 +96,49 @@ function planResultMessage(result: { solutionStatus?: string; gapSummary?: strin
   return "Menú de 14 días generado.";
 }
 
-function confirmResetRecipes(): boolean {
-  if (typeof window !== "undefined" && typeof window.confirm === "function") {
-    return window.confirm(
-      "¿Seguro que quieres restablecer las recetas? Se eliminarán todas las recetas guardadas y los borradores importados.",
-    );
-  }
-  return true;
+function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm }: {
+  open: boolean;
+  recipeCount: number;
+  draftCount: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onCancel]);
+  if (!open) return null;
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onCancel}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reset-dialog-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 id="reset-dialog-title">¿Restablecer todo el recetario?</h2>
+        <p>
+          Se eliminarán {recipeCount} recetas guardadas, {draftCount} borradores importados, el menú actual y la lista de la compra. Los perfiles y productos se conservarán.
+        </p>
+        <div className="modal-actions">
+          <button type="button" className="secondary" onClick={onCancel}>Cancelar</button>
+          <button type="button" className="primary danger-button" onClick={onConfirm}>Sí, restablecer</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function emptyRecipeState(): Recipe {
+  return {
+    id: "", name: "", meal: "Comida", calories: 0, protein: 0, carbs: 0, fat: 0,
+    ingredients: [], rating: 3, notes: "", approved: false,
+  };
 }
 
 async function removeHouseholdDocuments(documentPaths: string[]): Promise<void> {
@@ -158,6 +206,8 @@ export default function Dashboard({
     dataRef.current = data;
   }, [data]);
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [persistingUpload, setPersistingUpload] = useState(false);
   const [resettingRecipes, setResettingRecipes] = useState(false);
@@ -381,39 +431,84 @@ export default function Dashboard({
   };
   const reviewDraft = (draft: RecipeDraft) => {
     if (resettingRecipes) return;
+    setEditingRecipeId(null);
     setPageStatus(draft, "reviewing");
     setTab("Recetas");
-    setReviewConfirmed(true);
+    setReviewConfirmed(false);
     setSelectedDraft(draft.id);
     void openDocument(draft);
     setRecipe(buildRecipeFromDraft(draft, id()));
   };
-  const addRecipe = async () => {
+  const startEditRecipe = (saved: Recipe) => {
     if (resettingRecipes) return;
-    const validation = recipeValidationMessage(recipe, selectedDraft, reviewConfirmed);
-    if (validation) { setMessage(validation); return; }
-    const newRecipe: Recipe = approvedRecipe(recipe, id(), selectedDraft);
-    setData(appendApprovedRecipe.bind(null, newRecipe, selectedDraft));
-    const sourceWasSelected = Boolean(selectedDraft);
-    setRecipe({
-      id: "", name: "", meal: "Comida", calories: 0, protein: 0, carbs: 0, fat: 0,
-      ingredients: [], rating: 3, notes: "", approved: false,
-    });
     setSelectedDraft(null);
-    setMessage("Receta revisada y guardada. Buscando sus ingredientes en Mercadona…");
+    setReviewConfirmed(false);
+    setEditingRecipeId(saved.id);
+    setRecipe({
+      ...saved,
+      ingredients: saved.ingredients.map((ingredient) => ({ ...ingredient })),
+      foodGroups: saved.foodGroups ? [...saved.foodGroups] : undefined,
+    });
+    setTab("Recetas");
+  };
+  const cancelEditRecipe = () => {
+    setEditingRecipeId(null);
+    setRecipe(emptyRecipeState());
+  };
+  const deleteRecipe = (saved: Recipe) => {
+    if (resettingRecipes) return;
+    setData((state) => removeRecipeById(state, saved.id));
+    if (editingRecipeId === saved.id) cancelEditRecipe();
+    setMessage(`Receta "${saved.name}" eliminada.`);
+  };
+  const deleteProduct = (saved: Product) => {
+    if (resettingRecipes) return;
+    setData((state) => removeProductById(state, saved.id));
+    setMessage(`Producto "${saved.name}" eliminado.`);
+  };
+  const syncRecipeIngredients = async (targetRecipe: Recipe, savedMessage: string, sourceWasSelected: boolean) => {
+    const names = [...new Set(targetRecipe.ingredients.filter((i) => !i.productId && i.name?.trim()).map((i) => i.name!.trim()))];
+    if (names.length === 0) {
+      setMessage(savedMessage);
+      return;
+    }
     try {
-      const names = [...new Set(newRecipe.ingredients.map((ingredient) => ingredient.name!.trim()))];
       const response = await fetch("/api/mercadona/search", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries: names }),
       });
       const payload = await response.json();
       if (!response.ok) throw Error(payload.error || "No se pudieron buscar los ingredientes en Mercadona.");
-      const matches = matchRecipeIngredients(newRecipe.ingredients, payload.results || []);
-      setData(applyRecipeMatches.bind(null, newRecipe.id, matches));
+      const matches = matchRecipeIngredients(targetRecipe.ingredients, payload.results || []);
+      setData(applyRecipeMatches.bind(null, targetRecipe.id, matches));
       setMessage(recipeSavedMessage(matches.unresolvedCount, sourceWasSelected));
     } catch (error) {
       setMessage(error instanceof Error ? `Receta guardada. No se pudo completar la búsqueda: ${error.message}` : "Receta guardada, pero no se pudo buscar en Mercadona.");
     }
+  };
+  const saveEditedRecipe = async () => {
+    const validation = recipeValidationMessage(recipe, null, true);
+    if (validation) { setMessage(validation); return; }
+    const updated: Recipe = { ...recipe, id: editingRecipeId!, approved: true };
+    setData((state) => updateFullRecipe(state, updated));
+    setEditingRecipeId(null);
+    setRecipe(emptyRecipeState());
+    await syncRecipeIngredients(updated, `Receta "${updated.name}" actualizada.`, false);
+  };
+  const addRecipe = async () => {
+    if (resettingRecipes) return;
+    if (editingRecipeId) {
+      await saveEditedRecipe();
+      return;
+    }
+    const validation = recipeValidationMessage(recipe, selectedDraft, reviewConfirmed);
+    if (validation) { setMessage(validation); return; }
+    const sourceWasSelected = Boolean(selectedDraft);
+    const newRecipe: Recipe = approvedRecipe(recipe, id(), selectedDraft);
+    setData(appendApprovedRecipe.bind(null, newRecipe, selectedDraft));
+    setRecipe(emptyRecipeState());
+    setSelectedDraft(null);
+    setMessage("Receta revisada y guardada. Buscando sus ingredientes en Mercadona…");
+    await syncRecipeIngredients(newRecipe, recipeSavedMessage(0, sourceWasSelected), sourceWasSelected);
   };
   const updateRecipe = (recipeId: string, patch: Partial<Recipe>) => {
     if (resettingRecipes) return;
@@ -457,26 +552,20 @@ export default function Dashboard({
       setPreview(null);
     }
     setSelectedDraft(null);
+    setEditingRecipeId(null);
     setReviewConfirmed(false);
     setOpeningDocument(null);
-    setRecipe({
-      id: "",
-      name: "",
-      meal: "Comida",
-      calories: 0,
-      protein: 0,
-      carbs: 0,
-      fat: 0,
-      ingredients: [],
-      rating: 3,
-      notes: "",
-      approved: false,
-    });
+    setRecipe(emptyRecipeState());
     setImportJobs([]);
     setImportProgress("");
   };
-  const resetRecipes = async () => {
-    if (resettingRecipes || !confirmResetRecipes()) return;
+  const requestResetRecipes = () => {
+    if (resettingRecipes) return;
+    setResetDialogOpen(true);
+  };
+  const executeResetRecipes = async () => {
+    setResetDialogOpen(false);
+    if (resettingRecipes) return;
     setResettingRecipes(true);
     clearRecipeEditorState();
     const documentPaths = collectDraftDocumentPaths(dataRef.current.drafts);
@@ -587,10 +676,18 @@ export default function Dashboard({
       onTabChange={setTab}
       data={data}
       downloadCurrent={downloadCurrent}
-      importing={importing || resettingRecipes}
+      importing={importing}
       persistingUpload={persistingUpload}
+      blocking={persistingUpload || resettingRecipes}
       importProgress={importProgress}
     >
+      <ResetRecipesModal
+        open={resetDialogOpen}
+        recipeCount={data.recipes.length}
+        draftCount={data.drafts?.length || 0}
+        onCancel={() => setResetDialogOpen(false)}
+        onConfirm={() => void executeResetRecipes()}
+      />
       <DashboardWorkspaceContent
         data={data}
         tab={tab}
@@ -610,8 +707,13 @@ export default function Dashboard({
         lookupMercadona={lookupMercadona}
         addProduct={addProduct}
         updateProduct={updateProduct}
+        deleteProduct={deleteProduct}
         recipe={recipe}
         setRecipe={setRecipe}
+        editingRecipeId={editingRecipeId}
+        onEditRecipe={startEditRecipe}
+        onCancelEdit={cancelEditRecipe}
+        onDeleteRecipe={deleteRecipe}
         importing={importing || resettingRecipes}
         importProgress={importProgress}
         importJobs={importJobs}
@@ -647,7 +749,7 @@ export default function Dashboard({
         total={total}
         checkShoppingItem={checkShoppingItem}
         approveDocument={approveDocument}
-        resetRecipes={resetRecipes}
+        resetRecipes={requestResetRecipes}
       />
     </DashboardLayout>
   );

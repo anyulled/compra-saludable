@@ -33,6 +33,9 @@ mock.module("../lib/supabase/browser.ts", mockOpts({
 const { render, screen, within, fireEvent, cleanup, waitFor } = await import("@testing-library/react");
 const { default: NutritionExtras } = await import("../components/NutritionExtras.tsx");
 const { default: OptimizationSettings } = await import("../components/OptimizationSettings.tsx");
+const { default: DashboardLayout } = await import("../components/DashboardLayout.tsx");
+const { default: ProductsPanel } = await import("../components/ProductsPanel.tsx");
+const { default: SavedRecipesList } = await import("../components/SavedRecipesList.tsx");
 const { default: Library } = await import("../components/Library.tsx");
 const { default: MenuReview } = await import("../components/MenuReview.tsx");
 const { default: MenuPlanningPanel } = await import("../components/MenuPlanningPanel.tsx");
@@ -286,7 +289,7 @@ test("dashboard carga el hogar y guarda un producto añadido manualmente", async
     fireEvent.click(within(form).getByRole("button", { name: "Añadir ingrediente" }));
     fireEvent.change(within(form).getByLabelText("Ingrediente 1"), { target: { value: "Producto local" } });
     fireEvent.change(within(form).getByLabelText("Cantidad del ingrediente 1"), { target: { value: "100" } });
-    fireEvent.click(within(form).getByRole("button", { name: /He revisado y quiero guardar/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Guardar receta" }));
     await waitFor(() => assert.equal(stored.recipes.length, 5), { timeout: 3000 });
     await waitFor(() => assert.equal(stored.recipes[4].ingredients[0].productId, "mercadona-1"), { timeout: 3000 });
     assert.equal(stored.recipes[4].ingredients[0].amount, 100);
@@ -398,8 +401,11 @@ test("el dashboard comunica los errores al añadir un producto o generar el men�
     fireEvent.click(screen.getByRole("button", { name: "Añadir producto" }));
     assert.ok(await screen.findByText("Introduce nombre, tamaño del envase y un precio válido."));
     fireEvent.click(screen.getAllByRole("button", { name: "Menú" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: /Generar menú/ }));
-    assert.ok(await screen.findByText("Completa los objetivos para generar el menú."));
+    const generateBtn = screen.getByRole("button", { name: /Generar menú/ });
+    assert.equal(generateBtn.disabled, true);
+    assert.ok(screen.getByText(/Faltan los objetivos diarios/));
+    assert.ok(screen.getByRole("button", { name: "Ir a Perfiles" }));
+    assert.ok(screen.getByRole("button", { name: "Ir a Recetas" }));
     assert.ok(screen.getByText("Vuestra mesa está por preparar."));
   } finally {
     globalThis.fetch = previousFetch;
@@ -666,19 +672,20 @@ test("restablecer recetas en el dashboard elimina recetas y borradores tras conf
   };
 
   try {
-    // 1. Cancel confirmation does not reset
-    globalThis.window.confirm = () => false;
     render(React.createElement(Dashboard, { email: "user@example.com", householdId }));
     await screen.findByText(/Una forma más/);
     fireEvent.click(screen.getAllByRole("button", { name: "Recetas" })[0]);
     assert.ok(screen.getByText("Ensalada"));
     fireEvent.click(screen.getByRole("button", { name: "Restablecer recetas" }));
+    const dialog = screen.getByRole("dialog");
+    assert.ok(within(dialog).getByText(/1 recetas guardadas, 1 borradores importados/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    assert.equal(screen.queryByRole("dialog"), null);
     assert.equal(stored.recipes.length, 1);
     assert.equal(stored.drafts.length, 1);
 
-    // 2. Accept confirmation resets recipes, drafts, plans and cleans up storage
-    globalThis.window.confirm = () => true;
     fireEvent.click(screen.getByRole("button", { name: "Restablecer recetas" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sí, restablecer" }));
     await waitFor(() => assert.equal(stored.recipes.length, 0), { timeout: 3000 });
     assert.equal(stored.drafts.length, 0);
     assert.deepEqual(stored.approvedDocuments, {});
@@ -719,12 +726,12 @@ test("restablecer recetas no elimina archivos si falla el guardado en el servido
   };
 
   try {
-    globalThis.window.confirm = () => true;
     render(React.createElement(Dashboard, { email: "user@example.com", householdId }));
     await screen.findByText(/Una forma más/);
     fireEvent.click(screen.getAllByRole("button", { name: "Recetas" })[0]);
     assert.ok(screen.getByText("Ensalada"));
     fireEvent.click(screen.getByRole("button", { name: "Restablecer recetas" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sí, restablecer" }));
     await waitFor(() => assert.equal(removedPaths.length, 0), { timeout: 1000 });
     assert.equal(removedPaths.length, 0);
   } finally {
@@ -830,4 +837,108 @@ test("mantiene la lista previa con cambios pendientes, permite descartarlos y ca
   assert.ok(screen.getByText(/Resolviendo MILP… · 7 s/));
   fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   assert.equal(cancelled, true);
+});
+
+test("soporta importación no bloqueante, edición/borrado individual, vitamina D única y aviso de alergias", () => {
+  const emptyData = {
+    profiles: [
+      { name: "A", age: 35, height: 170, weight: 70, sex: "female", activity: 1.375, calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: "nueces" },
+      { name: "B", age: 36, height: 180, weight: 80, sex: "male", activity: 1.375, calories: 2100, protein: 105, carbs: 210, fat: 70, restrictions: "" },
+    ],
+    products: [{ id: "p1", name: "Arroz", unit: "g", size: 1000, price: 2, stock: 500, source: "Manual" }],
+    recipes: [{ id: "r1", name: "Arroz", meal: "Comida", approved: true, calories: 400, protein: 10, carbs: 80, fat: 4, sodiumMg: 100, rating: 4, ingredients: [], notes: "" }],
+    plan: [], shopping: [], confirmed: false, drafts: [], approvedDocuments: {},
+  };
+
+  const layout = render(React.createElement(DashboardLayout, {
+    email: "a@example.com", tab: "Recetas", onTabChange: () => {}, data: emptyData,
+    downloadCurrent: () => {}, importing: true, persistingUpload: false, blocking: false, importProgress: "Procesando 1/2…",
+  }, React.createElement("p", null, "Contenido visible")));
+  assert.ok(screen.getByText("Procesando 1/2…"));
+  assert.equal(layout.container.querySelector(".shell").hasAttribute("inert"), false);
+  cleanup();
+
+  let edited = null;
+  let deletedRecipe = null;
+  render(React.createElement(SavedRecipesList, {
+    recipes: emptyData.recipes, update: () => {}, onEdit: (r) => { edited = r.id; }, onDelete: (r) => { deletedRecipe = r.id; },
+  }));
+  fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+  assert.equal(edited, "r1");
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  assert.equal(deletedRecipe, "r1");
+  cleanup();
+
+  let deletedProduct = null;
+  const prodUpdates = [];
+  render(React.createElement(ProductsPanel, {
+    products: emptyData.products, product: { id: "", name: "", unit: "g", size: 0, price: 0, stock: 0, source: "Manual" },
+    setProduct: () => {}, query: "", setQuery: () => {}, busy: false, onLookup: () => {}, onAdd: () => {},
+    onUpdate: (id, patch) => prodUpdates.push([id, patch]), onDelete: (p) => { deletedProduct = p.id; },
+  }));
+  const productCard = screen.getByText("Arroz").closest(".product-card");
+  fireEvent.change(within(productCard).getByLabelText("Nombre"), { target: { value: "Arroz integral" } });
+  fireEvent.click(within(productCard).getByRole("button", { name: "Eliminar producto" }));
+  fireEvent.click(within(productCard).getByRole("button", { name: "Confirmar" }));
+  assert.equal(deletedProduct, "p1");
+  assert.deepEqual(prodUpdates[0], ["p1", { name: "Arroz integral" }]);
+  cleanup();
+
+  const profileUpdates = [];
+  render(React.createElement(Profiles, {
+    profiles: emptyData.profiles, update: (i, patch) => profileUpdates.push([i, patch]),
+  }));
+  assert.equal(screen.queryAllByLabelText(/Mínimo vitamina d/i).length, 0);
+  assert.equal(screen.getAllByLabelText("Mínimo estricto de vitamina D (µg/día)").length, 2);
+  assert.ok(screen.getByRole("alert"));
+  fireEvent.click(screen.getByRole("button", { name: "Borrar restricciones" }));
+  assert.deepEqual(profileUpdates[0], [0, { restrictions: "" }]);
+  cleanup();
+
+  render(React.createElement(WellnessHome, { navigate: () => {}, data: emptyData }));
+  assert.ok(screen.getByText("Restricciones bloquean el menú"));
+});
+
+test("dashboard edita y elimina una receta y un producto individualmente", async () => {
+  const previousFetch = globalThis.fetch;
+  const householdId = "00000000-0000-4000-8000-000000000001";
+  const profile = { name: "A", age: 40, height: 170, weight: 80, sex: "female", activity: 1.2, calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: "", medicationRisk: "no", otherSafety: "no" };
+  let stored = {
+    profiles: [profile, { ...profile, name: "B" }],
+    products: [{ id: "p1", name: "Tomate", unit: "g", size: 500, price: 1.5, stock: 0, source: "Manual" }],
+    recipes: [{ id: "r1", name: "Ensalada", meal: "Comida", calories: 200, protein: 5, carbs: 10, fat: 15, sodiumMg: 80, ingredients: [{ name: "Tomate", unit: "g", amount: 100, productId: "p1" }], rating: 3, notes: "", approved: true }],
+    plan: [], shopping: [], confirmed: false, drafts: [], approvedDocuments: {},
+  };
+  let revision = 1;
+  globalThis.fetch = async (url, init = {}) => {
+    if (url === "/api/workspace" && init.method === "PUT") {
+      stored = JSON.parse(init.body).state;
+      return new Response(JSON.stringify({ ok: true, revision: ++revision }), { status: 200 });
+    }
+    if (url === "/api/workspace") return new Response(JSON.stringify({ state: stored, revision }), { status: 200 });
+    throw Error(`Petición inesperada: ${url}`);
+  };
+  try {
+    render(React.createElement(Dashboard, { email: "user@example.com", householdId }));
+    await screen.findByText(/Una forma más/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Recetas" })[0]);
+    const card = screen.getByText("Ensalada").closest(".recipe-card");
+    fireEvent.click(within(card).getByRole("button", { name: "Editar" }));
+    const form = screen.getByRole("heading", { name: "Editar receta" }).closest("section");
+    fireEvent.change(within(form).getByLabelText("Nombre"), { target: { value: "Ensalada templada" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => assert.equal(stored.recipes[0].name, "Ensalada templada"), { timeout: 3000 });
+    const updatedCard = screen.getByText("Ensalada templada").closest(".recipe-card");
+    fireEvent.click(within(updatedCard).getByRole("button", { name: "Eliminar" }));
+    fireEvent.click(within(updatedCard).getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => assert.equal(stored.recipes.length, 0), { timeout: 3000 });
+    fireEvent.click(screen.getAllByRole("button", { name: "Productos" })[0]);
+    const prodCard = screen.getByText("Tomate").closest(".product-card");
+    fireEvent.click(within(prodCard).getByRole("button", { name: "Eliminar producto" }));
+    fireEvent.click(within(prodCard).getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => assert.equal(stored.products.length, 0), { timeout: 3000 });
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });

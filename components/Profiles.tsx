@@ -96,6 +96,158 @@ function MacroNotice({ macros }: { macros: ReturnType<typeof macroCheck> }) {
   </p>;
 }
 
+function updateVitaminDGoal(
+  index: number,
+  raw: string,
+  update: (index: number, patch: Partial<Profile>) => void,
+) {
+  if (raw === "") {
+    update(index, { vitaminDGoalMcg: undefined });
+    return;
+  }
+  const value = Number(raw);
+  if (Number.isFinite(value) && value >= 0) update(index, { vitaminDGoalMcg: value });
+}
+
+function updateNutritionGoal(
+  profile: Profile,
+  index: number,
+  goal: keyof NutritionGoals,
+  raw: string,
+  update: (index: number, patch: Partial<Profile>) => void,
+) {
+  if (raw === "") {
+    update(index, { nutritionGoals: { ...profile.nutritionGoals, [goal]: undefined } });
+    return;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return;
+  update(index, { nutritionGoals: { ...profile.nutritionGoals, [goal]: value } });
+}
+
+function AdvancedNutritionSection({
+  profile,
+  index,
+  update,
+}: {
+  profile: Profile;
+  index: number;
+  update: (index: number, patch: Partial<Profile>) => void;
+}) {
+  return (
+    <details className="disclosure-section">
+      <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
+      <div className="disclosure-body">
+        <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
+        <p className="help">
+          La EFSA establece para adultos sanos una ingesta adecuada de 15
+          µg/día suponiendo síntesis cutánea mínima. Es una referencia
+          poblacional, no una dosis de suplemento ni un objetivo
+          específico para la menopausia.{" "}
+          <a
+            href="https://www.efsa.europa.eu/en/press/news/161028"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Consultar EFSA ↗
+          </a>
+        </p>
+        <Field label="Referencia de vitamina D (µg/día; opcional)">
+          <input
+            type="number"
+            min="0"
+            step="0.1"
+            value={profile.vitaminDGoalMcg ?? ""}
+            onChange={(e) => updateVitaminDGoal(index, e.target.value, update)}
+          />
+        </Field>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => update(index, { vitaminDGoalMcg: 15 })}
+        >
+          Usar referencia EFSA de 15 µg
+        </button>
+        <Field label="Mínimo estricto de vitamina D (µg/día)">
+          <input
+            type="number"
+            min="0"
+            step="0.1"
+            value={profile.nutritionGoals?.vitaminDMinMcg ?? ""}
+            onChange={(e) =>
+              updateNutritionGoal(profile, index, "vitaminDMinMcg", e.target.value, update)
+            }
+          />
+        </Field>
+        <p className="help">
+          La referencia es informativa, mientras que el mínimo se aplica de
+          forma estricta cada día (y detiene la planificación si faltan datos de
+          vitamina D en las recetas).
+        </p>
+        <p className="help">
+          El resumen solo refleja los alimentos planificados con datos
+          conocidos. No incluye exposición solar, otros alimentos ni
+          suplementos.
+        </p>
+        <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
+        <p className="help">
+          Son límites diarios estrictos y opcionales. Activadlos solo si
+          todas las recetas tienen esos datos registrados.
+        </p>
+        <div className="form-grid">
+          {nutrients
+            .filter((n) => n.goal !== "vitaminDMinMcg")
+            .map((n) => {
+              const goal = n.goal as keyof NutritionGoals;
+              return (
+                <Field
+                  label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
+                  key={n.goal}
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={profile.nutritionGoals?.[goal] ?? ""}
+                    onChange={(e) =>
+                      updateNutritionGoal(profile, index, goal, e.target.value, update)
+                    }
+                  />
+                </Field>
+              );
+            })}
+        </div>
+        <Field label="Alergias y restricciones">
+          <input
+            placeholder="Ej. frutos secos"
+            value={profile.restrictions}
+            onChange={(e) => update(index, { restrictions: e.target.value })}
+          />
+        </Field>
+        {profile.restrictions.trim() && (
+          <div className="warning" role="alert">
+            <span>
+              La generación del menú está bloqueada mientras haya alergias o restricciones escritas.
+            </span>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => update(index, { restrictions: "" })}
+            >
+              Borrar restricciones
+            </button>
+          </div>
+        )}
+        <p className="help">
+          La comprobación automática de alergias aún no está disponible:
+          si introduces restricciones, la generación del menú se
+          bloqueará.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 export default function Profiles({
   profiles,
   update,
@@ -260,103 +412,7 @@ export default function Profiles({
                 </select>
               </Field>
               <MacroNotice macros={macros} />
-              <details className="disclosure-section">
-                <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
-                <div className="disclosure-body">
-                  <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
-                  <p className="help">
-                    La EFSA establece para adultos sanos una ingesta adecuada de 15
-                    µg/día suponiendo síntesis cutánea mínima. Es una referencia
-                    poblacional, no una dosis de suplemento ni un objetivo
-                    específico para la menopausia.{" "}
-                    <a
-                      href="https://www.efsa.europa.eu/en/press/news/161028"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Consultar EFSA ↗
-                    </a>
-                  </p>
-                  <Field label="Referencia de vitamina D (µg/día; opcional)">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      value={p.vitaminDGoalMcg ?? ""}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        if (value === "") {
-                          update(i, { vitaminDGoalMcg: undefined });
-                          return;
-                        }
-                        const n = Number(value);
-                        if (Number.isFinite(n) && n >= 0)
-                          update(i, { vitaminDGoalMcg: n });
-                      }}
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => update(i, { vitaminDGoalMcg: 15 })}
-                  >
-                    Usar referencia EFSA de 15 µg
-                  </button>
-                  <p className="help">
-                    El resumen solo refleja los alimentos planificados con datos
-                    conocidos. No incluye exposición solar, otros alimentos ni
-                    suplementos.
-                  </p>
-                  <div className="subheading">LÍMITES NUTRICIONALES OPCIONALES</div>
-                  <p className="help">
-                    Son límites diarios estrictos y opcionales. Actívadlos solo si
-                    todas las recetas tienen esos datos registrados.
-                  </p>
-                  <div className="form-grid">
-                    {nutrients.map((n) => (
-                      <Field
-                        label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
-                        key={n.goal}
-                      >
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={
-                            p.nutritionGoals?.[n.goal as keyof NutritionGoals] ?? ""
-                          }
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            if (
-                              value !== "" &&
-                              (!Number.isFinite(Number(value)) || Number(value) < 0)
-                            )
-                              return;
-                            update(i, {
-                              nutritionGoals: {
-                                ...p.nutritionGoals,
-                                [n.goal]: value === "" ? undefined : Number(value),
-                              },
-                            });
-                          }}
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                  <Field label="Alergias y restricciones">
-                    <input
-                      placeholder="Ej. frutos secos"
-                      value={p.restrictions}
-                      onChange={(e) => update(i, { restrictions: e.target.value })}
-                    />
-                  </Field>
-                  <p className="help">
-                    La comprobación automática de alergias aún no está disponible:
-                    si introduces restricciones, la generación del menú se
-                    bloqueará.
-                  </p>
-                </div>
-              </details>
+              <AdvancedNutritionSection profile={p} index={i} update={update} />
             </section>
           );
         })}

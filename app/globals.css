@@ -1835,3 +1835,92 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+.import-status-banner {
+  padding: 12px 6.2%;
+  background: #edf4ec;
+  border-bottom: 1px solid #d5e2d2;
+  color: #244835;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .review-split {
+    grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.15fr);
+  }
+  .review-split-pdf {
+    position: sticky;
+    top: 20px;
+  }
+}
+
+.row-actions,
+.confirm-inline,
+.prereq-actions,
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.confirm-inline {
+  font-size: 12px;
+  color: #7a2d21;
+  font-weight: 600;
+}
+
+.prereq-actions {
+  margin-top: 8px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #263b3275;
+  backdrop-filter: blur(2px);
+}
+
+.modal-card {
+  width: min(100%, 480px);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 20px 60px #263b3224;
+}
+
+.modal-card h2 {
+  margin: 0 0 12px;
+  font-family: "DM Serif Display", Georgia, serif;
+  font-weight: 400;
+  font-size: 26px;
+}
+
+.modal-card p {
+  margin: 0 0 22px;
+  color: #4f6257;
+  line-height: 1.6;
+}
+
+.modal-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 650px) {
+  .import-status-banner {
+    padding: 12px 16px;
+  }
+}

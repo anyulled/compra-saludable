@@ -34,8 +34,13 @@ type Props = {
   lookupMercadona: () => void;
   addProduct: () => void;
   updateProduct: (id: string, patch: Partial<Product>) => void;
+  deleteProduct?: (product: Product) => void;
   recipe: Recipe;
   setRecipe: React.Dispatch<React.SetStateAction<Recipe>>;
+  editingRecipeId?: string | null;
+  onEditRecipe?: (recipe: Recipe) => void;
+  onCancelEdit?: () => void;
+  onDeleteRecipe?: (recipe: Recipe) => void;
   importing: boolean;
   importProgress: string;
   importJobs: PdfImportJobView[];
@@ -91,11 +96,11 @@ function ActiveTabContent(props: Props) {
     <>
       {tab === "Inicio" && <WellnessHome navigate={props.setTab} data={data} />}
       {tab === "Perfiles" && <Profiles profiles={data.profiles} update={props.updateProfile} />}
-      {tab === "Productos" && <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} />}
-      {tab === "Recetas" && <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />}
-      {tab === "Menú" && <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} />}
+      {tab === "Productos" && <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />}
+      {tab === "Recetas" && <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onDeleteRecipe={props.onDeleteRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />}
+      {tab === "Menú" && <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} onNavigate={props.setTab} />}
       {tab === "Compra" && <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onGoToMenu={() => props.setTab("Menú")} />}
-      {tab === "Biblioteca" && <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} onResetRecipes={props.resetRecipes} />}
+      {tab === "Biblioteca" && <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} />}
     </>
   );
 }

@@ -30,9 +30,21 @@ test("compara secuencialmente, informa errores y marca resultados desactualizado
   await waitFor(() => assert.ok(screen.getByText("Sin conexión")));
   assert.ok(screen.getByText("Sin solución"));
   assert.ok(screen.getByText("6.00 €"));
+  assert.ok(screen.getByText("Base"));
   assert.equal(inputs[1].products[0].stock, 0);
   assert.equal(inputs[2].products[0].price, 2.2);
   assert.equal(data.products[0].stock, 50);
   view.rerender(React.createElement(ScenarioCompare, { data: { ...data, planLocks: [{ day: 0, meal: "Cena", recipeId: "r" }] } }));
   assert.ok(screen.getByText(/Los datos han cambiado/));
+});
+
+test("permite cancelar una comparación en curso", async () => {
+  const data = { profiles: [{ name: "A" }, { name: "B" }], products: [{ id: "p", stock: 0, price: 2 }], recipes: [{ id: "r", sodiumMg: 100 }], planLocks: [] };
+  globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
+    options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+  });
+  render(React.createElement(ScenarioCompare, { data }));
+  fireEvent.click(screen.getByRole("button", { name: "Comparar escenarios" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+  assert.ok(await screen.findByText("Comparación cancelada."));
 });

@@ -84,7 +84,14 @@ test('un precio ausente o un fallo de Mercadona aparecen en pantalla', async () 
 });
 
 test('no sustituye el menú si cambian los productos durante la optimización', async () => {
-  let stored = { ...initialWorkspace(), products: [{ id: 'p', name: 'Avena', size: 500, unit: 'g', price: 1, stock: 0, source: 'Manual' }] };
+  const base = initialWorkspace();
+  const profile = { ...base.profiles[0], calories: 1800, protein: 90, carbs: 180, fat: 60, restrictions: '' };
+  let stored = {
+    ...base,
+    profiles: [profile, { ...profile, name: 'B' }],
+    recipes: [{ id: 'r1', name: 'Avena', meal: 'Desayuno', approved: true, calories: 300, protein: 10, carbs: 50, fat: 5, sodiumMg: 50, rating: 3, ingredients: [{ productId: 'p', amount: 80 }], notes: '' }],
+    products: [{ id: 'p', name: 'Avena', size: 500, unit: 'g', price: 1, stock: 0, source: 'Manual' }],
+  };
   let revision = 1; let finishOptimize;
   globalThis.fetch = async (url, init = {}) => {
     if (url === '/api/workspace' && init.method === 'PUT') {
