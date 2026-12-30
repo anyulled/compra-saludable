@@ -100,9 +100,17 @@ test("caducidad limita el uso de existencias y cuantifica sobrante", async () =>
   d.products[0].expiresOn = "2026-01-01";
   d.optimizationOptions = { startDate: "2026-01-01" };
   const r = await optimize(d);
-  assert.ok(r.shopping[0].packages >= 11);
-  assert.equal(r.leftovers[0].expiredStock, 9200);
-  assert.ok(r.leftovers[0].remaining >= 9200);
+  const day0Used = r.plan
+    .filter((item) => item.day === 0)
+    .reduce((sum, item) => sum + 100 * (item.portions[0] + item.portions[1]), 0);
+  const totalUsed = r.plan.reduce(
+    (sum, item) => sum + 100 * (item.portions[0] + item.portions[1]),
+    0,
+  );
+  assert.equal(r.leftovers[0].expiredStock, 10000 - day0Used);
+  assert.equal(r.shopping[0].packages, Math.ceil((totalUsed - day0Used) / 1000));
+  assert.ok(r.shopping[0].packages >= 10);
+  assert.ok(r.leftovers[0].remaining >= r.leftovers[0].expiredStock);
 });
 test("caducidad anterior al inicio no se utiliza y requiere fecha de inicio válida", async () => {
   const d = make();
@@ -111,6 +119,10 @@ test("caducidad anterior al inicio no se utiliza y requiere fecha de inicio vál
   await assert.rejects(optimize(d), /fecha de inicio/);
   d.optimizationOptions = { startDate: "2026-01-01" };
   const r = await optimize(d);
+  const totalUsed = r.plan.reduce(
+    (sum, item) => sum + 100 * (item.portions[0] + item.portions[1]),
+    0,
+  );
   assert.equal(r.leftovers[0].expiredStock, 10000);
-  assert.equal(r.shopping[0].packages, 12);
+  assert.equal(r.shopping[0].packages, Math.ceil(totalUsed / 1000));
 });

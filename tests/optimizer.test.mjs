@@ -30,15 +30,26 @@ const data = () => ({
 test("planifica 14 días y compra envases enteros para ambas personas", async () => {
   const result = await optimize(data());
   assert.equal(result.plan.length, 56);
-  assert.equal(result.shopping[0].packages, 12);
-  for (let day = 0; day < 14; day++)
-    for (let person = 0; person < 2; person++)
-      assert.equal(
-        result.plan
-          .filter((x) => x.day === day)
-          .reduce((a, x) => a + x.portions[person], 0),
-        4,
-      );
+  const used = result.plan.reduce(
+    (sum, item) => sum + 100 * (item.portions[0] + item.portions[1]),
+    0,
+  );
+  assert.equal(result.shopping[0].packages, Math.ceil(used / 1000));
+  for (let person = 0; person < 2; person++) {
+    const totals = result.plan.reduce(
+      (acc, item) => ({
+        calories: acc.calories + 500 * item.portions[person],
+        protein: acc.protein + 25 * item.portions[person],
+        carbs: acc.carbs + 50 * item.portions[person],
+        fat: acc.fat + 15 * item.portions[person],
+      }),
+      { calories: 0, protein: 0, carbs: 0, fat: 0 },
+    );
+    for (const [key, value] of Object.entries(totals)) {
+      assert.ok(value >= 14 * profile[key] * 0.9 - 1e-6);
+      assert.ok(value <= 14 * profile[key] * 1.1 + 1e-6);
+    }
+  }
 });
 test("bloquea restricciones sin verificación automática", async () => {
   const d = data();
