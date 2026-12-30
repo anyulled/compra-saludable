@@ -167,6 +167,33 @@ test("runClientOptimize usa fetch cuando Worker no está disponible y usa Web Wo
     }
     globalThis.Worker = CrashWorker;
     await assert.rejects(() => runClientOptimize({ sample: true }), /boom worker/);
+
+    let abortedTerminated = false;
+    class SlowWorker {
+      constructor() {
+        this.listeners = new Map();
+      }
+      addEventListener(type, fn) {
+        this.listeners.set(type, fn);
+      }
+      removeEventListener() {}
+      terminate() {
+        abortedTerminated = true;
+      }
+      postMessage() {}
+    }
+    globalThis.Worker = SlowWorker;
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      () => runClientOptimize({ sample: true }, undefined, preAborted.signal),
+      (error) => error.name === "AbortError",
+    );
+    const liveAbort = new AbortController();
+    const pending = runClientOptimize({ sample: true }, undefined, liveAbort.signal);
+    liveAbort.abort();
+    await assert.rejects(() => pending, (error) => error.name === "AbortError");
+    assert.equal(abortedTerminated, true);
   } finally {
     globalThis.fetch = origFetch;
     globalThis.Worker = origWorker;

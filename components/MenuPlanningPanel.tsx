@@ -46,12 +46,13 @@ function generateButtonLabel(busy: boolean, hasPlan: boolean) {
   return hasPlan ? "Volver a generar menú" : "Generar menú";
 }
 
-function PlanContent({ data, busy, stale, dirty, onUpdateLock, onConfirm }: {
+function PlanContent({ data, busy, stale, dirty, onUpdateLock, onDiscardPending, onConfirm }: {
   data: State;
   busy: boolean;
   stale: boolean;
   dirty: boolean;
   onUpdateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+  onDiscardPending?: () => void;
   onConfirm: () => void;
 }) {
   if (data.plan.length === 0) {
@@ -65,7 +66,7 @@ function PlanContent({ data, busy, stale, dirty, onUpdateLock, onConfirm }: {
   }
   return (
     <>
-      <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} />
+      <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} onDiscardPending={onDiscardPending} />
       <button className="primary confirm" disabled={busy || dirty || stale} onClick={onConfirm}>
         Confirmar y ver la compra <ArrowRight size={17} />
       </button>
@@ -74,15 +75,19 @@ function PlanContent({ data, busy, stale, dirty, onUpdateLock, onConfirm }: {
   );
 }
 
-export default function MenuPlanningPanel({ data, ready, busy, stale, dirty, onGenerate, onUpdateOptions, onUpdateLock, onConfirm }: {
+export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcSeconds, onCancel, stale, dirty, onGenerate, onUpdateOptions, onUpdateLock, onDiscardPending, onConfirm }: {
   data: State;
   ready: boolean;
   busy: boolean;
+  calcStatus?: string;
+  calcSeconds?: number;
+  onCancel?: () => void;
   stale: boolean;
   dirty: boolean;
   onGenerate: () => void;
   onUpdateOptions: (patch: Partial<Options>) => void;
   onUpdateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+  onDiscardPending?: () => void;
   onConfirm: () => void;
 }) {
   return (
@@ -98,8 +103,18 @@ export default function MenuPlanningPanel({ data, ready, busy, stale, dirty, onG
           </button>
         </div>
       </div>
+      {busy && (
+        <div className="calc-status" role="status" aria-live="polite">
+          <span>{calcStatus || "Calculando el menú óptimo…"} · {calcSeconds ?? 0} s</span>
+          {onCancel && (
+            <button type="button" className="secondary" onClick={onCancel}>
+              Cancelar
+            </button>
+          )}
+        </div>
+      )}
       <PlanNoticeBanner notice={data.planNotice} />
-      <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onUpdateLock={onUpdateLock} onConfirm={onConfirm} />
+      <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onUpdateLock={onUpdateLock} onDiscardPending={onDiscardPending} onConfirm={onConfirm} />
       <details className="disclosure-card">
         <summary>Ajustes avanzados y comparador de precios</summary>
         <div className="disclosure-body">

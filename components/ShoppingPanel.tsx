@@ -29,7 +29,9 @@ export default function ShoppingPanel({ data, stale, dirty, total, onCheck, onGo
   onCheck: (id: string, checked: boolean) => void;
   onGoToMenu: () => void;
 }) {
+  const hasItems = data.shopping.length > 0;
   const ready = data.confirmed && !stale && !dirty;
+  const showPreviousList = hasItems && !ready && (dirty || stale);
   const checkedCount = data.shopping.filter((item) => item.checked).length;
   const progressPct = data.shopping.length > 0 ? Math.round((checkedCount / data.shopping.length) * 100) : 0;
   return (
@@ -37,7 +39,7 @@ export default function ShoppingPanel({ data, stale, dirty, total, onCheck, onGo
       <div className="eyebrow muted">VUESTRA LISTA</div>
       <h1 className="page-title">Todo listo <em>para comprar.</em></h1>
       <p className="intro">Una lista compartida y sincronizada entre vosotros dos para ir al súper sin olvidar nada.</p>
-      {!ready ? (
+      {!ready && !showPreviousList ? (
         <div className="empty">
           <ShoppingBasket size={28} />
           <h2>La lista llegará después.</h2>
@@ -46,6 +48,14 @@ export default function ShoppingPanel({ data, stale, dirty, total, onCheck, onGo
         </div>
       ) : (
         <>
+          {showPreviousList && (
+            <div className="warning" role="status">
+              <span>
+                Tenéis cambios pendientes en el menú. Esta lista corresponde al último menú generado.
+              </span>
+              <button type="button" className="text-button" onClick={onGoToMenu}>Ir al menú</button>
+            </div>
+          )}
           <div className="toolbar">
             <span>{checkedCount} de {data.shopping.length} productos tachados</span>
             <strong>Estimación: {total.toFixed(2)} €</strong>
