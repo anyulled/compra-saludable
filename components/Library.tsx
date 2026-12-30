@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
+import { draftStatusLabel } from "../lib/recipe-workflow.mjs";
 import { documentKey, summarizeImports, pageStatus } from "../lib/import-status.mjs";
 import type { Recipe, RecipeDraft, State } from "../lib/types";
 
@@ -17,21 +18,13 @@ const labels: Record<string, string> = {
   approved: "Aprobado",
 };
 
-function draftStatusText(draft: RecipeDraft) {
-  const status = pageStatus(draft);
-  if (status === "discarded") return "Descartada";
-  if (status === "reviewing") return "En revisión";
-  if (status === "reviewed") return "Revisada · pendiente de aprobar";
-  return "Pendiente";
-}
-
 function isDraftVisible(
   draft: RecipeDraft,
   filter: string,
   approvedDocuments: Record<string, boolean>,
 ) {
   const status = pageStatus(draft);
-  if (filter === "all") return status !== "reviewed";
+  if (filter === "all") return true;
   if (filter === "ready") return status === "reviewed" && approvedDocuments[documentKey(draft)] !== true;
   return status === filter;
 }
@@ -46,10 +39,10 @@ function DraftRow({ draft, review }: { draft: RecipeDraft; review: (draft: Recip
     <div className="list-row">
       <div>
         <strong>{extractRecipe(draft.text).title || `Página ${draft.page}`}</strong>
-        <p>{`${draft.filename} · página ${draft.page} · ${draftStatusText(draft)}`}</p>
+        <p>{`${draft.filename} · página ${draft.page} · ${draftStatusLabel(draft)}`}</p>
       </div>
       <button type="button" className="secondary" onClick={() => review(draft)}>
-        Abrir
+        Revisar
       </button>
     </div>
   );

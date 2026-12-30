@@ -111,7 +111,9 @@ test('no sustituye el menú si cambian los productos durante la optimización', 
   await waitFor(() => assert.equal(typeof finishOptimize, 'function'));
   fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
-  fireEvent.change(screen.getByLabelText('Existencias actuales (g)'), { target: { value: '150' } });
+  const stockInput = screen.getByLabelText('Existencias actuales (g)');
+  fireEvent.change(stockInput, { target: { value: '150' } });
+  fireEvent.blur(stockInput);
   finishOptimize(new Response(JSON.stringify({ plan: [], shopping: [], leftovers: [] }), { status: 200 }));
   assert.ok(await screen.findByText('Los datos cambiaron durante el cálculo. Vuelve a generar el menú.'));
   await waitFor(() => assert.equal(stored.products[0].stock, 150), { timeout: 3000 });

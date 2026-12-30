@@ -59,7 +59,6 @@ function CalcBanner({ calcStatus, calcSeconds, onCancelCalc }: {
   onCancelCalc?: () => void;
 }) {
   const seconds = calcSeconds ?? 0;
-  const progress = Math.min(95, Math.round((seconds / 45) * 100));
   return (
     <div className="calc-banner" role="status" aria-live="polite">
       <div className="calc-banner-row">
@@ -68,8 +67,8 @@ function CalcBanner({ calcStatus, calcSeconds, onCancelCalc }: {
           Cancelar
         </button>
       </div>
-      <div className="calc-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progreso del cálculo">
-        <span style={{ width: `${progress}%` }} />
+      <div className="calc-progress calc-progress-indeterminate" role="progressbar" aria-label="Cálculo en curso">
+        <span />
       </div>
     </div>
   );
@@ -88,6 +87,10 @@ function LayoutTopbar({ tab, email, isSaving, downloadCurrent }: {
 }) {
   return (
     <header className="topbar">
+      <div className="mobile-brand">
+        <span className="brand-icon"><Leaf size={16} aria-hidden="true" /></span>
+        <strong>mesa</strong>
+      </div>
       <span className="topbar-breadcrumb">VUESTRO ESPACIO <span className="slash">/</span> {tab.toUpperCase()}</span>
       <div className="topbar-actions">
         <span className={`save-pill${isSaving ? " saving" : ""}`} role="status" aria-live="polite">
@@ -95,14 +98,23 @@ function LayoutTopbar({ tab, email, isSaving, downloadCurrent }: {
         </span>
         <button type="button" className="text-button topbar-secondary" onClick={downloadCurrent}>Descargar copia</button>
         <span className="location topbar-secondary" title="Precios orientativos de la tienda Mercadona 08191">Mercadona · CP 08191</span>
-        <span className="avatar" title={email} aria-label={email || "Cuenta"}>{email.slice(0, 1).toUpperCase() || "M"}</span>
+        <details className="account-menu">
+          <summary className="avatar" title={email} aria-label={email || "Cuenta"}>
+            {email.slice(0, 1).toUpperCase() || "M"}
+          </summary>
+          <div className="account-menu-panel">
+            <span className="account-menu-email">{email || "Cuenta"}</span>
+            <button type="button" className="text-button" onClick={downloadCurrent}>Descargar copia</button>
+          </div>
+        </details>
         <form action="/auth/signout" method="post" className="signout-form"><button className="text-button" type="submit">Cerrar sesión</button></form>
       </div>
     </header>
   );
 }
 
-function LayoutBanners({ calcBusy, calcStatus, calcSeconds, onCancelCalc, importing, isBlocking, importProgress }: {
+function LayoutBanners({ tab, calcBusy, calcStatus, calcSeconds, onCancelCalc, importing, isBlocking, importProgress }: {
+  tab: DashboardTab;
   calcBusy?: boolean;
   calcStatus?: string;
   calcSeconds?: number;
@@ -113,7 +125,7 @@ function LayoutBanners({ calcBusy, calcStatus, calcSeconds, onCancelCalc, import
 }) {
   return (
     <>
-      {calcBusy && <CalcBanner calcStatus={calcStatus} calcSeconds={calcSeconds} onCancelCalc={onCancelCalc} />}
+      {calcBusy && tab !== "Menú" && <CalcBanner calcStatus={calcStatus} calcSeconds={calcSeconds} onCancelCalc={onCancelCalc} />}
       {importing && !isBlocking && (
         <div className="import-status-banner" role="status" aria-live="polite">
           {importProgress || "Importando PDF…"}
@@ -183,6 +195,7 @@ export default function DashboardLayout({
         <main className="main">
           <LayoutTopbar tab={tab} email={email} isSaving={storageStatus === "saving"} downloadCurrent={downloadCurrent} />
           <LayoutBanners
+            tab={tab}
             calcBusy={calcBusy}
             calcStatus={calcStatus}
             calcSeconds={calcSeconds}

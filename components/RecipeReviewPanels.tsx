@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { pageStatus } from "../lib/import-status.mjs";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
+import { draftStatusLabel } from "../lib/recipe-workflow.mjs";
 import type { RecipeDraft, State } from "../lib/types";
+
+export { draftStatusLabel };
 
 export type RecipePdfPreview = { filename: string; url: string; documentId?: string } | null;
 type PageState = NonNullable<RecipeDraft["status"]>;
@@ -49,12 +53,26 @@ function draftMethod(method: RecipeDraft["method"]) {
   return "Texto extraído";
 }
 
-function draftStatusLabel(draft: RecipeDraft) {
-  const status = pageStatus(draft);
-  if (status === "reviewed") return "Revisada";
-  if (status === "discarded") return "Descartada";
-  if (status === "reviewing") return "En revisión";
-  return "Pendiente";
+function DiscardDraftButton({ onConfirm }: { onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return <button type="button" className="text-button" onClick={() => setConfirming(true)}>No es receta</button>;
+  }
+  return (
+    <span className="confirm-inline">
+      <button
+        type="button"
+        className="secondary danger-button"
+        onClick={() => {
+          setConfirming(false);
+          onConfirm();
+        }}
+      >
+        Confirmar descarte
+      </button>
+      <button type="button" className="secondary" onClick={() => setConfirming(false)}>Cancelar</button>
+    </span>
+  );
 }
 
 function DraftActions({ draft, hasRecipe, selected, review, setStatus, clearSelected }: {
@@ -70,10 +88,12 @@ function DraftActions({ draft, hasRecipe, selected, review, setStatus, clearSele
   const resolved = status === "reviewed" || status === "discarded";
   return (
     <>
-      <button className="secondary" onClick={() => review(draft)}>{selected ? "Revisando" : "Revisar"}</button>
-      {pending && hasRecipe && <button className="text-button" onClick={() => setStatus(draft, "reviewed")}>Completar revisión</button>}
-      {pending && !hasRecipe && <button className="text-button" onClick={() => { setStatus(draft, "discarded"); clearSelected(); }}>No es receta</button>}
-      {resolved && <button className="text-button" onClick={() => setStatus(draft, "pending")}>Reabrir</button>}
+      <button type="button" className="secondary" onClick={() => review(draft)}>{selected ? "Revisando" : "Revisar"}</button>
+      {pending && hasRecipe && <button type="button" className="text-button" onClick={() => setStatus(draft, "reviewed")}>Completar revisión</button>}
+      {pending && !hasRecipe && (
+        <DiscardDraftButton onConfirm={() => { setStatus(draft, "discarded"); clearSelected(); }} />
+      )}
+      {resolved && <button type="button" className="text-button" onClick={() => setStatus(draft, "pending")}>Reabrir</button>}
     </>
   );
 }
@@ -140,26 +160,24 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
   const { pending: pendingCount, reviewed: reviewedCount, discarded: discardedCount } = countDraftStatuses(drafts);
 
   return (
-    <details className="disclosure-card" open={pendingCount > 0}>
-      <summary>
+    <section className="card">
+      <h3>
         Páginas importadas ({drafts.length}: {reviewedCount} revisadas, {discardedCount} descartadas{pendingCount > 0 ? `, ${pendingCount} pendientes` : ""})
-      </summary>
-      <div className="disclosure-body">
-        {pendingCount === 0 && (
-          <div className="info-banner" role="status">
-            <p className="help">
-              Todas las páginas importadas han sido procesadas ({drafts.length} páginas: {reviewedCount} recetas listas, {discardedCount} descartadas). No quedan excepciones pendientes de revisión.
-            </p>
-          </div>
-        )}
-        <p className="help">Cuando hayas añadido las recetas de una página, márcala como revisada; si no contiene recetas, márcala como descartada.</p>
-        <div className="draft-list">
-          {drafts.map((draft) => (
-            <DraftRow key={draft.id} draft={draft} recipes={recipes} selectedDraft={selectedDraft} review={review} setStatus={setStatus} setSelectedDraft={setSelectedDraft} />
-          ))}
+      </h3>
+      {pendingCount === 0 && (
+        <div className="info-banner" role="status">
+          <p className="help">
+            Todas las páginas importadas han sido procesadas ({drafts.length} páginas: {reviewedCount} recetas listas, {discardedCount} descartadas). No quedan excepciones pendientes de revisión.
+          </p>
         </div>
+      )}
+      <p className="help">Cuando hayas añadido las recetas de una página, márcala como revisada; si no contiene recetas, márcala como descartada.</p>
+      <div className="draft-list">
+        {drafts.map((draft) => (
+          <DraftRow key={draft.id} draft={draft} recipes={recipes} selectedDraft={selectedDraft} review={review} setStatus={setStatus} setSelectedDraft={setSelectedDraft} />
+        ))}
       </div>
-    </details>
+    </section>
   );
 }
 

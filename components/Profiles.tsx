@@ -1,5 +1,7 @@
 "use client";
+import { useState } from "react";
 import { Users } from "lucide-react";
+import { formatNum } from "../lib/format.mjs";
 import {
   estimateProfile,
   macroCheck,
@@ -50,7 +52,7 @@ function EstimateSummary({ estimate }: { estimate: ReturnType<typeof estimatePro
   return <div className="estimate-box">
     <strong>Estimación orientativa</strong>
     {estimate.errors.length ? <p>Completa los datos para verla: {estimate.errors.join(" ")}</p> : <>
-      <p>IMC: <strong>{estimate.bmi?.toFixed(1)} kg/m²</strong> · Gasto en reposo: <strong>{estimate.resting} kcal/día</strong></p>
+      <p>IMC: <strong>{formatNum(estimate.bmi ?? 0, 1)} kg/m²</strong> · Gasto en reposo: <strong>{estimate.resting} kcal/día</strong></p>
       <p>Mantenimiento aproximado: <strong>{estimate.maintenance} kcal/día</strong></p>
       <p>El IMC no describe por sí solo la composición corporal ni determina un objetivo de pérdida de peso.</p>
     </>}
@@ -65,6 +67,64 @@ function profileWithSafetyDefaults(profile: Profile): Profile {
   };
 }
 
+function needsSafetyQuestions(profile: Profile) {
+  return (
+    profile.clinicalReview === "yes" ||
+    profile.medicationRisk === "unknown" ||
+    profile.otherSafety === "unknown"
+  );
+}
+
+function SafetySelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: "yes" | "no" | "unknown";
+  onChange: (next: "yes" | "no" | "unknown") => void;
+}) {
+  return (
+    <Field label={label}>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as "yes" | "no" | "unknown")}
+      >
+        <option value="unknown">No lo sé</option>
+        <option value="no">No</option>
+        <option value="yes">Sí</option>
+      </select>
+    </Field>
+  );
+}
+
+function LegacySafetyQuestions({
+  profile,
+  index,
+  update,
+}: {
+  profile: Profile;
+  index: number;
+  update: (index: number, patch: Partial<Profile>) => void;
+}) {
+  if (!needsSafetyQuestions(profile)) return null;
+  const safeProfile = profileWithSafetyDefaults(profile);
+  return (
+    <div className="form-grid">
+      <SafetySelect
+        label="Riesgo por medicación"
+        value={safeProfile.medicationRisk ?? "unknown"}
+        onChange={(medicationRisk) => update(index, { medicationRisk })}
+      />
+      <SafetySelect
+        label="Otras condiciones de seguridad"
+        value={safeProfile.otherSafety ?? "unknown"}
+        onChange={(otherSafety) => update(index, { otherSafety })}
+      />
+    </div>
+  );
+}
+
 function GoalProposal({ profile, index, update }: {
   profile: Profile;
   index: number;
@@ -73,22 +133,30 @@ function GoalProposal({ profile, index, update }: {
   const safeProfile = profileWithSafetyDefaults(profile);
   const recommendation = recommendGoals(safeProfile);
   const proposal = recommendation.proposal;
-  if (!proposal) return <p className="help">{recommendation.reason}</p>;
-  return <div className="estimate-box">
-    <strong>Propuesta orientativa, pendiente de confirmar</strong>
-    <p>{proposal.calories} kcal/día · déficit estimado: {proposal.deficit} kcal/día (10 % del mantenimiento estimado).</p>
-    <p>Proteínas {proposal.protein} g · carbohidratos {proposal.carbs} g · grasas {proposal.fat} g al día.</p>
-    <button type="button" className="secondary" onClick={() => update(index, {
-      calories: proposal.calories,
-      protein: proposal.protein,
-      carbs: proposal.carbs,
-      fat: proposal.fat,
-      medicationRisk: safeProfile.medicationRisk,
-      otherSafety: safeProfile.otherSafety,
-      objectiveSource: "suggested",
-      recommendationBasis: recommendationBasis(safeProfile),
-    })}>Confirmar y aplicar propuesta</button>
-  </div>;
+  return (
+    <>
+      <LegacySafetyQuestions profile={profile} index={index} update={update} />
+      {proposal ? (
+        <div className="estimate-box">
+          <strong>Propuesta orientativa, pendiente de confirmar</strong>
+          <p>{proposal.calories} kcal/día · déficit estimado: {proposal.deficit} kcal/día (10 % del mantenimiento estimado).</p>
+          <p>Proteínas {proposal.protein} g · carbohidratos {proposal.carbs} g · grasas {proposal.fat} g al día.</p>
+          <button type="button" className="secondary" onClick={() => update(index, {
+            calories: proposal.calories,
+            protein: proposal.protein,
+            carbs: proposal.carbs,
+            fat: proposal.fat,
+            medicationRisk: safeProfile.medicationRisk,
+            otherSafety: safeProfile.otherSafety,
+            objectiveSource: "suggested",
+            recommendationBasis: recommendationBasis(safeProfile),
+          })}>Confirmar y aplicar propuesta</button>
+        </div>
+      ) : (
+        <p className="help">{recommendation.reason}</p>
+      )}
+    </>
+  );
 }
 
 function StaleRecommendation({ profile }: { profile: Profile }) {
@@ -144,19 +212,43 @@ function RestrictionsAlert({
   index: number;
   update: (index: number, patch: Partial<Profile>) => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   if (!profile.restrictions?.trim()) return null;
   return (
     <div className="warning" role="alert">
       <span>
         La generación del menú está bloqueada mientras haya alergias o restricciones escritas ({profile.restrictions.trim()}).
       </span>
-      <button
-        type="button"
-        className="text-button"
-        onClick={() => update(index, { restrictions: "" })}
-      >
-        Borrar restricciones
-      </button>
+      {confirming ? (
+        <span className="confirm-inline">
+          <span>¿Seguro?</span>
+          <button
+            type="button"
+            className="text-button danger-button"
+            onClick={() => {
+              setConfirming(false);
+              update(index, { restrictions: "" });
+            }}
+          >
+            Sí, borrar
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setConfirming(false)}
+          >
+            Cancelar
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setConfirming(true)}
+        >
+          Borrar restricciones
+        </button>
+      )}
     </div>
   );
 }
@@ -293,18 +385,21 @@ export default function Profiles({
         {profiles.map((profile, i) => {
           const estimate = estimateProfile(profile);
           const macros = macroCheck(profile);
+          const profileLabel = profile.name.trim() || `Perfil ${i + 1}`;
           return (
             <section className="card" key={i}>
               <div className="card-head">
                 <div>
                   <small>PERFIL 0{i + 1}</small>
-                  <h2>{profile.name}</h2>
+                  <h2>{profileLabel}</h2>
                 </div>
                 <span className="round-icon">
                   <Users size={20} />
                 </span>
               </div>
-              <div className="form-grid">
+              <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+                <legend className="sr-only">{profileLabel}</legend>
+                <div className="form-grid">
                 <Field label="Nombre">
                   <input
                     value={profile.name}
@@ -434,8 +529,9 @@ export default function Profiles({
                   </option>
                 </select>
               </Field>
-              <MacroNotice macros={macros} />
-              <AdvancedNutritionSection profile={profile} index={i} update={update} />
+                <MacroNotice macros={macros} />
+                <AdvancedNutritionSection profile={profile} index={i} update={update} />
+              </fieldset>
             </section>
           );
         })}

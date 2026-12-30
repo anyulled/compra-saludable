@@ -29,7 +29,7 @@ test("compara secuencialmente, informa errores y marca resultados desactualizado
   await waitFor(() => assert.equal(inputs.length, 3));
   await waitFor(() => assert.ok(screen.getByText("Sin conexión")));
   assert.ok(screen.getByText("Sin solución"));
-  assert.ok(screen.getByText("6.00 €"));
+  assert.ok(screen.getByText("6,00 €"));
   assert.ok(screen.getByText("Base"));
   assert.equal(inputs[1].products[0].stock, 0);
   assert.equal(inputs[2].products[0].price, 2.2);

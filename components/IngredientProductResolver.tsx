@@ -1,4 +1,11 @@
+import { formatEur, formatNum } from "../lib/format.mjs";
 import type { IngredientProductOption, Product, Recipe } from "../lib/types";
+
+export type BatchProductAssignment = {
+  recipe: Recipe;
+  ingredientIndex: number;
+  chosen: Product;
+};
 
 type UnresolvedEntry = {
   recipe: Recipe;
@@ -20,6 +27,10 @@ function toProduct(option: IngredientProductOption): Product {
   return { id: option.id, name: option.name, unit: option.unit || "", size: option.size || 0, price: option.price || 0, stock: 0, source: option.source };
 }
 
+function formatMeasure(value: number) {
+  return formatNum(value, Number.isInteger(value) ? 0 : 1);
+}
+
 function OptionButton({ option, ingredient, recipe, ingredientIndex, count = 1, onChoose }: {
   option: IngredientProductOption;
   ingredient: Recipe["ingredients"][number];
@@ -29,10 +40,11 @@ function OptionButton({ option, ingredient, recipe, ingredientIndex, count = 1, 
   onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
 }) {
   const unit = ingredient.unit || "g";
-  const priceLabel = option.price === null ? "precio sin confirmar" : `${option.price.toFixed(2)} €`;
+  const priceLabel = option.price === null ? "precio sin confirmar" : formatEur(option.price);
+  const sizeLabel = option.size === null || option.size === undefined ? "formato por revisar" : formatMeasure(option.size);
   return (
     <button type="button" className="secondary" disabled={optionIsDisabled(option, unit)} onClick={onChoose.bind(null, recipe, ingredientIndex, toProduct(option))}>
-      {option.name} · {option.size ?? "formato por revisar"} {option.unit || ""} · {priceLabel}
+      {option.name} · {sizeLabel} {option.unit || ""} · {priceLabel}
       {count > 1 && <small>{` · Asociar a ${count} recetas`}</small>}
       {option.warning && <small> — {option.warning}</small>}
       {option.unit !== unit && <small> — unidad incompatible ({option.unit || "sin formato"}); no se puede asociar automáticamente</small>}
@@ -58,7 +70,7 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, onChoose, onRetry }: 
     <div className="list-row">
       <div>
         <strong>{ingredient.name || "Ingrediente sin nombre"}</strong>
-        <p>{ingredient.amount} {ingredient.unit || "g"}{usageLabel} · {options.length} coincidencias</p>
+        <p>{formatMeasure(ingredient.amount)} {ingredient.unit || "g"}{usageLabel} · {options.length} coincidencias</p>
         {options.length ? (
           <div className="form-grid">{options.map((option) => renderOption(option, recipe, ingredient, ingredientIndex, count, onChoose))}</div>
         ) : (
@@ -88,9 +100,10 @@ function collectUnresolved(recipes: Recipe[]): UnresolvedEntry[] {
   return Array.from(unresolvedMap.values());
 }
 
-export default function IngredientProductResolver({ recipes, onChoose, onRetry }: {
+export default function IngredientProductResolver({ recipes, onChoose, onChooseBatch, onRetry }: {
   recipes: Recipe[];
   onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
+  onChooseBatch?: (assignments: BatchProductAssignment[]) => void;
   onRetry: (recipe: Recipe, ingredientIndex: number) => void;
 }) {
   const unresolved = collectUnresolved(recipes);
@@ -99,8 +112,17 @@ export default function IngredientProductResolver({ recipes, onChoose, onRetry }
     .map((entry) => ({ entry, compatible: compatibleOptions(entry.ingredient) }))
     .filter((item) => item.compatible.length === 1);
   const autoAssignExact = () => {
-    for (const { entry, compatible } of singleMatches) {
-      onChoose(entry.recipe, entry.index, toProduct(compatible[0]));
+    const assignments: BatchProductAssignment[] = singleMatches.map(({ entry, compatible }) => ({
+      recipe: entry.recipe,
+      ingredientIndex: entry.index,
+      chosen: toProduct(compatible[0]),
+    }));
+    if (onChooseBatch) {
+      onChooseBatch(assignments);
+      return;
+    }
+    for (const assignment of assignments) {
+      onChoose(assignment.recipe, assignment.ingredientIndex, assignment.chosen);
     }
   };
   return (

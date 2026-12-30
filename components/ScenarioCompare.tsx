@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { runClientOptimize } from "../lib/browser-optimizer";
+import { formatEur } from "../lib/format.mjs";
 import { makeScenario, scenarios, summarizeScenario, scenarioBasis } from "../lib/scenarios.mjs";
 import type { State } from "../lib/types";
 
@@ -38,7 +39,7 @@ function formatScenarioDelta(row: Row, baseCost: number | undefined) {
   const diff = (row.cost as number) - baseCost;
   const pct = Math.round((diff / baseCost) * 100);
   const sign = diff >= 0 ? "+" : "";
-  return `${sign}${diff.toFixed(2)} € (${sign}${pct} %)`;
+  return `${sign}${formatEur(diff)} (${sign}${pct} %)`;
 }
 
 function ScenarioTable({
@@ -78,7 +79,7 @@ function ScenarioTable({
                   <td colSpan={3}>{row.error}</td>
                 ) : (
                   <>
-                    <td>{row.cost?.toFixed(2)} €</td>
+                    <td>{row.cost !== undefined ? formatEur(row.cost) : "—"}</td>
                     <td>{formatScenarioDelta(row, baseCost)}</td>
                     <td>
                       {row.sodiumDaily

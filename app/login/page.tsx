@@ -19,7 +19,7 @@ export default async function Login({
         <h1>Vuestra mesa, <em>en orden.</em></h1>
         <p className="auth-copy">
           Plan de 14 días para dos personas que aprovecha cada envase de
-          Mercadona. Entrad con una de las dos cuentas autorizadas.
+          Mercadona. Entrad con una de las dos cuentas{"\u00A0"}autorizadas.
         </p>
         {error === "unauthorized" && (
           <p className="auth-error" role="alert">

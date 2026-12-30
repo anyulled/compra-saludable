@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Eye, EyeOff, ShoppingBasket } from "lucide-react";
+import { formatEur } from "../lib/format.mjs";
 import type { ShoppingItem, State } from "../lib/types";
 
 function appendUniqueName(list: string[], name: string) {
@@ -31,15 +32,29 @@ function formatShoppingText(items: ShoppingItem[]) {
     .filter((item) => !item.checked)
     .map(
       (item) =>
-        `- [ ] ${item.name} (${item.packages} × ${item.size} ${item.unit}) — ${(item.price * item.packages).toFixed(2)} €`,
+        `- [ ] ${item.name} (${item.packages} × ${item.size} ${item.unit}) — ${formatEur(item.price * item.packages)}`,
     )
     .join("\n");
 }
 
-function copyPendingList(items: ShoppingItem[], onSuccess: () => void) {
+async function copyPendingList(
+  items: ShoppingItem[],
+  onSuccess: () => void,
+  onError: (message: string) => void,
+) {
+  const pending = items.filter((item) => !item.checked);
+  if (pending.length === 0) return;
   const writeText = navigator.clipboard?.writeText;
-  if (!writeText) return;
-  void Promise.resolve(writeText.call(navigator.clipboard, formatShoppingText(items))).then(onSuccess);
+  if (!writeText) {
+    onError("No se pudo copiar automáticamente en este navegador.");
+    return;
+  }
+  try {
+    await writeText.call(navigator.clipboard, formatShoppingText(pending));
+    onSuccess();
+  } catch {
+    onError("No se pudo copiar automáticamente en este navegador.");
+  }
 }
 
 function ShoppingRows({ items, recipeMap, onCheck }: {
@@ -59,7 +74,7 @@ function ShoppingRows({ items, recipeMap, onCheck }: {
               <p>{item.packages} × {item.size} {item.unit}</p>
               {usedIn.length > 0 && <p>Para: {usedIn.join(", ")}</p>}
             </div>
-            <b>{(item.price * item.packages).toFixed(2)} €</b>
+            <b>{formatEur(item.price * item.packages)}</b>
           </label>
         );
       })}
@@ -70,6 +85,7 @@ function ShoppingRows({ items, recipeMap, onCheck }: {
 function ShoppingToolbar({
   checkedCount,
   itemCount,
+  pendingCount,
   remainingTotal,
   total,
   hideChecked,
@@ -79,6 +95,7 @@ function ShoppingToolbar({
 }: {
   checkedCount: number;
   itemCount: number;
+  pendingCount: number;
   remainingTotal: number;
   total: number;
   hideChecked: boolean;
@@ -88,9 +105,9 @@ function ShoppingToolbar({
 }) {
   return (
     <div className="toolbar">
-      <span>{checkedCount} de {itemCount} tachados · Faltan {remainingTotal.toFixed(2)} €</span>
+      <span>{checkedCount} de {itemCount} tachados · Faltan {formatEur(remainingTotal)}</span>
       <div className="toolbar-actions">
-        <strong>Total: {total.toFixed(2)} €</strong>
+        <strong>Total: {formatEur(total)}</strong>
         <button
           type="button"
           className="secondary"
@@ -100,7 +117,7 @@ function ShoppingToolbar({
           {hideChecked ? <Eye size={15} /> : <EyeOff size={15} />}
           {hideChecked ? "Mostrar todos" : "Ocultar tachados"}
         </button>
-        <button type="button" className="secondary" onClick={onCopy}>
+        <button type="button" className="secondary" disabled={pendingCount === 0} onClick={onCopy}>
           {copied ? <Check size={15} /> : <Copy size={15} />}
           {copied ? "Copiada ✓" : "Copiar lista"}
         </button>
@@ -118,18 +135,35 @@ function ShoppingBody({ data, showPreviousList, total, onCheck, onGoToMenu }: {
 }) {
   const [hideChecked, setHideChecked] = useState(false);
   const [copied, setCopied] = useState(false);
-  const checkedCount = data.shopping.filter((item) => item.checked).length;
-  const remainingTotal = data.shopping
-    .filter((item) => !item.checked)
-    .reduce((sum, item) => sum + item.price * item.packages, 0);
+  const [copyError, setCopyError] = useState("");
+  const timerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
+  const pendingItems = data.shopping.filter((item) => !item.checked);
+  const checkedCount = data.shopping.length - pendingItems.length;
+  const remainingTotal = pendingItems.reduce((sum, item) => sum + item.price * item.packages, 0);
   const progressPct = data.shopping.length > 0 ? Math.round((checkedCount / data.shopping.length) * 100) : 0;
-  const visibleItems = hideChecked ? data.shopping.filter((item) => !item.checked) : data.shopping;
+  const visibleItems = hideChecked ? pendingItems : data.shopping;
   const recipeMap = recipeNamesByProduct(data);
-  const handleCopy = () =>
-    copyPendingList(data.shopping, () => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    });
+  const handleCopy = () => {
+    setCopyError("");
+    void copyPendingList(
+      data.shopping,
+      () => {
+        setCopied(true);
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          setCopied(false);
+        }, 2000);
+      },
+      (message) => {
+        setCopied(false);
+        setCopyError(message);
+      },
+    );
+  };
   return (
     <>
       {showPreviousList && (
@@ -143,6 +177,7 @@ function ShoppingBody({ data, showPreviousList, total, onCheck, onGoToMenu }: {
       <ShoppingToolbar
         checkedCount={checkedCount}
         itemCount={data.shopping.length}
+        pendingCount={pendingItems.length}
         remainingTotal={remainingTotal}
         total={total}
         hideChecked={hideChecked}
@@ -150,6 +185,7 @@ function ShoppingBody({ data, showPreviousList, total, onCheck, onGoToMenu }: {
         onToggleHide={() => setHideChecked((prev) => !prev)}
         onCopy={handleCopy}
       />
+      {copyError && <p className="warning" role="alert">{copyError}</p>}
       <div className="shopping-progress" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
         <span style={{ width: `${progressPct}%` }} />
       </div>

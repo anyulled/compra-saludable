@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowRight, CalendarDays, Sparkles } from "lucide-react";
+import { formatEur, formatNum } from "../lib/format.mjs";
 import MenuReview from "./MenuReview";
 import OptimizationSettings from "./OptimizationSettings";
 import ScenarioCompare from "./ScenarioCompare";
@@ -24,11 +25,11 @@ function LeftoverSummary({ items }: { items: NonNullable<State["leftovers"]> }) 
             <div>
               <strong>{item.name}</strong>
               <p>
-                En casa: {Math.round(item.stock * 10) / 10} {item.unit} · Compra: {Math.round(item.purchased * 10) / 10} {item.unit} · Uso: {Math.round(item.used * 10) / 10} {item.unit}
+                En casa: {formatNum(item.stock, 1)} {item.unit} · Compra: {formatNum(item.purchased, 1)} {item.unit} · Uso: {formatNum(item.used, 1)} {item.unit}
               </p>
               <p>
-                Sobrante: {Math.round(item.remaining * 10) / 10} {item.unit} · Aprovechado: {leftoverUsagePercent(item)}%
-                {item.expiredStock > 0 ? ` · Podrían caducar: ${Math.round(item.expiredStock * 10) / 10} ${item.unit}` : ""}
+                Sobrante: {formatNum(item.remaining, 1)} {item.unit} · Aprovechado: {leftoverUsagePercent(item)}%
+                {item.expiredStock > 0 ? ` · Podrían caducar: ${formatNum(item.expiredStock, 1)} ${item.unit}` : ""}
               </p>
             </div>
           </div>
@@ -87,8 +88,8 @@ function MenuKpiStrip({ data }: { data: State }) {
     <div className="kpi-strip">
       <div className="kpi-card">
         <small>Coste 14 días</small>
-        <strong>{totalCost.toFixed(2)} €</strong>
-        <span>{(totalCost / 28).toFixed(2)} € / persona y día</span>
+        <strong>{formatEur(totalCost)}</strong>
+        <span>{formatEur(totalCost / 28)} / persona y día</span>
       </div>
       <div className="kpi-card">
         <small>Recetas únicas</small>
@@ -98,7 +99,7 @@ function MenuKpiStrip({ data }: { data: State }) {
       <div className="kpi-card">
         <small>Envases y despensa</small>
         <strong>{data.shopping.length} productos</strong>
-        <span>{hasPrices ? `sobrante est. ${leftoverEur.toFixed(2)} €` : "envases enteros optimizados"}</span>
+        <span>{hasPrices ? `sobrante est. ${formatEur(leftoverEur)}` : "envases enteros optimizados"}</span>
       </div>
     </div>
   );
@@ -166,11 +167,23 @@ function generateButtonLabel(busy: boolean, hasPlan: boolean) {
   return hasPlan ? "Volver a generar menú" : "Generar menú";
 }
 
-function PlanContent({ data, busy, stale, dirty, onUpdateLock, onDiscardPending, onConfirm }: {
+function TopConfirmShortcut({ show, onConfirm }: { show: boolean; onConfirm: () => void }) {
+  if (!show) return null;
+  return (
+    <div className="row-actions" style={{ marginBottom: 16 }}>
+      <button type="button" className="primary confirm" onClick={onConfirm}>
+        Confirmar y ver la compra <ArrowRight size={17} />
+      </button>
+    </div>
+  );
+}
+
+function PlanContent({ data, busy, stale, dirty, onGenerate, onUpdateLock, onDiscardPending, onConfirm }: {
   data: State;
   busy: boolean;
   stale: boolean;
   dirty: boolean;
+  onGenerate: () => void;
   onUpdateLock: (day: number, meal: Meal, recipeId: string | null) => void;
   onDiscardPending?: () => void;
   onConfirm: () => void;
@@ -187,7 +200,16 @@ function PlanContent({ data, busy, stale, dirty, onUpdateLock, onDiscardPending,
   return (
     <>
       <MenuKpiStrip data={data} />
-      <MenuReview data={data} busy={busy} stale={stale} dirty={dirty} updateLock={onUpdateLock} onDiscardPending={onDiscardPending} />
+      <TopConfirmShortcut show={!busy && !dirty && !stale} onConfirm={onConfirm} />
+      <MenuReview
+        data={data}
+        busy={busy}
+        stale={stale}
+        dirty={dirty}
+        updateLock={onUpdateLock}
+        onGenerate={onGenerate}
+        onDiscardPending={onDiscardPending}
+      />
       <button className="primary confirm" disabled={busy || dirty || stale} onClick={onConfirm}>
         Confirmar y ver la compra <ArrowRight size={17} />
       </button>
@@ -261,7 +283,7 @@ export default function MenuPlanningPanel({ data, ready, busy, calcStatus, calcS
       )}
       <CalcStatusBanner busy={busy} calcStatus={calcStatus} calcSeconds={calcSeconds} onCancel={onCancel} />
       <PlanNoticeBanner notice={data.planNotice} onNavigate={onNavigate} />
-      <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onUpdateLock={onUpdateLock} onDiscardPending={onDiscardPending} onConfirm={onConfirm} />
+      <PlanContent data={data} busy={busy} stale={stale} dirty={dirty} onGenerate={onGenerate} onUpdateLock={onUpdateLock} onDiscardPending={onDiscardPending} onConfirm={onConfirm} />
       <details className="disclosure-card">
         <summary>Ajustes avanzados y comparador de precios</summary>
         <div className="disclosure-body">
