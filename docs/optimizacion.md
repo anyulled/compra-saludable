@@ -19,10 +19,10 @@ Restricciones principales:
 
 - Exactamente `14` comidas en cada franja (`Desayuno`, `Comida`, `Cena`, `Tentempié`).
 - Para cada persona, energía y macros acumulados en los 14 días deben estar entre el `90 %` y el `110 %` del objetivo quincenal (`14 × objetivo diario`).
-- Nutrientes adicionales activos, mínimos semanales de grupos (`2 × mínimo`), límites de repetición por receta (`maxRecipeRepetitions`) y recetas fijadas (`locks`, con prevalidación estricta de intervalos en cada día fijado) se aplican sin relajarse.
+- Nutrientes adicionales activos (`nutritionGoals`) exigidos estrictamente **por día**, mínimos semanales de grupos (`2 × mínimo`), límites de repetición por receta (`maxRecipeRepetitions`) y recetas fijadas (`locks`, con prevalidación estricta de intervalos en cada día fijado) se aplican sin relajarse.
 - Si están incompletos los datos nutricionales necesarios (incluido el sodio por ración), el optimizador falla de forma explícita en vez de tratar los desconocidos como cero.
 
-La compra usa envases enteros y tiene en cuenta existencias actuales; las fechas de caducidad limitan qué existencias se cuentan como utilizables antes de expirar.
+La compra usa envases enteros (aplicando una tolerancia de punto flotante dependiente de escala de `1e-6` antes de redondear hacia arriba) y tiene en cuenta existencias actuales; para productos con caducidad (`usableDays`), la estimación de consumo utilizable tiene en cuenta los días fijados (`locks`) antes y después de la fecha límite de caducidad en lugar de asumir un uso diario uniforme (`usable / DAYS`).
 
 ## Función objetivo implementada
 
@@ -37,7 +37,7 @@ coste de envases
 + 0,03 × (4 − valoración) por receta elegida
 ```
 
-Al pagar envases enteros y penalizar sobrantes, el MILP tiende a elegir un grupo reducido y manejable de recetas repetibles que compartan ingredientes (aprovechando cada kilo de arroz, pescado o patatas entre recetas) y controlen el hastío mediante la penalización de repeticiones y el tope opcional `maxRecipeRepetitions`.
+Al pagar envases enteros y penalizar sobrantes, el MILP tiende a elegir un grupo reducido y manejable de recetas repetibles que compartan ingredientes (aprovechando cada kilo de arroz, pescado o patatas entre recetas) y controlen el hastío mediante la penalización de repeticiones y el tope opcional `maxRecipeRepetitions`. En el cálculo objetivo de `existencias que caducan sin usar` (`usable_stock[i]`), el consumo disponible antes de `usableDays` se ajusta descontando la demanda ya comprometida en días fijados (`locks`) antes y después del corte de caducidad, evitando asumir un reparto uniforme `usable / DAYS` independiente de las fijaciones.
 
 ## Flujo de resolución y asignación diaria
 
@@ -57,15 +57,15 @@ El solver se ejecuta primero siempre en modo MILP estricto mediante **HiGHS WASM
 
 Una vez obtenidas las frecuencias `n[r]` y porciones totales `x[r,p]`:
 
-1. Se reparten las `n[r]` apariciones en los `14` días respetando fijaciones, priorizando stock próximo a caducar, equilibrando grupos semanales entre semana 1 y semana 2, y evitando repeticiones consecutivas siempre que sea posible (`max(n[r]) ≤ 7`).
-2. Se distribuyen los medios platos enteros exactos `x[r,p]` entre las `n[r]` apariciones.
-3. Un suavizado determinista intercambia días dentro de cada franja únicamente si mantiene la ausencia de repeticiones consecutivas, los grupos semanales y el uso previo a caducidad, reduciendo la desviación diaria de macros.
-4. La lista de envases y sobrantes se calcula a partir del calendario final de `56` comidas para garantizar coherencia exacta.
+1. Se reparten las `n[r]` apariciones en los `14` días respetando fijaciones (`locks`), priorizando stock próximo a caducar, reservando oferta de la semana 2 durante la semana 1 para las cuotas semanales de grupos más una reparación determinista entre semanas, y evitando repeticiones consecutivas siempre que sea posible (`max(n[r]) ≤ 7`) mediante anticipación por principio del palomar (*pigeonhole lookahead*) y reparación determinista.
+2. Se distribuyen los medios platos enteros exactos `x[r,p]` entre las `n[r]` apariciones con un reparto equilibrado de los restos de medios platos.
+3. Un suavizado determinista intercambia días dentro de cada franja priorizando primero corregir incumplimientos diarios de nutrientes opcionales (`nutritionGoals`) y después reducir la desviación diaria de macros, aceptando únicamente cambios que mantengan la ausencia de repeticiones consecutivas, las cuotas semanales de grupos y las guardas de caducidad para cada ingrediente próximo a caducar.
+4. La lista de envases y sobrantes se calcula a partir del calendario final de `56` comidas —aplicando una tolerancia de punto flotante dependiente de escala (`1e-6`) antes de redondear los envases hacia arriba— y se ejecuta una verificación diaria final sobre los `14` días (incluidos los límites estrictos por día de `nutritionGoals`) antes de aceptar el plan.
 
 ## Limitaciones conocidas
 
 - Las alergias e inocuidad no son variables de este modelo; los perfiles con restricciones textuales se bloquean hasta soportar verificación automática.
-- Los límites nutricionales de `±10 %` en el MILP compacto se aplican sobre el acumulado de 14 días y luego el suavizado equilibra cada día.
+- Los límites nutricionales de `±10 %` para energía y macros en el MILP compacto se aplican sobre el acumulado de 14 días y luego el suavizado equilibra cada día; en cambio, los límites de nutrientes opcionales (`nutritionGoals`) se exigen y verifican estrictamente **por día** en los 14 días.
 - Un resultado `Time limit reached` solo se acepta si pasa la comprobación independiente `isFeasibleSolution` y se etiqueta como `feasible` (no como óptimo probado).
 - El modo flexible (`lib/flexible-plan.mjs`) es exclusivamente un último recurso cuando el MILP estricto no devuelve solución verificada.
 
