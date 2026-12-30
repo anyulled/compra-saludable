@@ -4,20 +4,25 @@
 
 El problema clásico pregunta qué cantidades de alimentos escoger para minimizar el coste y satisfacer requisitos de nutrientes. Stigler publicó un análisis heurístico en 1945; versiones posteriores formularon el problema como programación lineal y resolvieron el ejemplo histórico de 77 alimentos y 9 nutrientes. Es una demostración de optimización matemática; sus alimentos, precios y requisitos históricos no son los datos que usa Mesa. Consulta la explicación de [Google OR-Tools](https://developers.google.com/optimization/lp/stigler_diet) y la revisión académica [A Review of the Use of Linear Programming to Optimize Diets](https://pmc.ncbi.nlm.nih.gov/articles/PMC6021504/).
 
-Mesa conserva el patrón de «minimizar un objetivo sujeto a restricciones», pero las variables representan recetas aprobadas, porciones y envases durante 14 días para dos personas. El solver aplica los objetivos acordados para cada perfil; no genera recomendaciones a partir de un diagnóstico. Los resultados dependen de que recetas, precios y valores nutricionales estén introducidos correctamente.
+Mesa conserva el patrón de «minimizar un objetivo sujeto a restricciones», pero las variables representan **frecuencias quincenales** de recetas aprobadas, porciones totales y envases enteros durante 14 días para dos personas. El solver aplica los objetivos acordados para cada perfil; no genera recomendaciones a partir de un diagnóstico. Los resultados dependen de que recetas, precios y valores nutricionales estén introducidos correctamente.
 
-## Variables y restricciones
+## Variables y restricciones (modelo compacto por frecuencias)
 
-Para día `d`, franja `m`, receta `r`, persona `p`, producto `i`:
+Para receta `r`, persona `p`, producto `i`:
 
-- `y[d,m,r] ∈ {0,1}` indica si se sirve la receta en la franja.
-- `x[d,m,r,p] ∈ Z≥0` mide medios platos; una unidad equivale a 0,5 ración.
-- `b[i] ∈ Z≥0` es el número de envases comprados.
-- Variables auxiliares representan exceso de repeticiones, producto sobrante y existencias que caducan.
+- `n[r] ∈ Z≥0` indica cuántas veces se sirve la receta durante los 14 días.
+- `x[r,p] ∈ Z≥0` mide el total de medios platos asignados a esa receta para la persona `p` en la quincena (una unidad equivale a `0,5` ración; `n[r] ≤ x[r,p] ≤ 4·n[r]`).
+- `b[i] ∈ Z≥0` es el número de envases enteros comprados.
+- Variables auxiliares representan exceso de repeticiones (`excess[r] ≥ n[r] − 1`), producto sobrante (`remaining[i]`), existencias que caducan (`expired_stock[i]`) y stock utilizable antes de caducar (`usable_stock[i]`).
 
-El modelo exige exactamente una receta por franja y día. Para cada persona y día, energía y macros deben estar entre el 90 % y el 110 % del objetivo introducido. Un máximo de repeticiones, grupos semanales mínimos, nutrientes activos y fijaciones son restricciones adicionales cuando se configuran. Si están incompletos los datos nutricionales necesarios, el optimizador falla de forma explícita en vez de tratar los desconocidos como cero.
+Restricciones principales:
 
-La cantidad de producto consumida proviene de los ingredientes por ración multiplicados por las porciones asignadas. La compra usa envases enteros y tiene en cuenta existencias actuales; las fechas de caducidad limitan qué existencias se cuentan como utilizables. Los envases comprados se consideran disponibles durante todo el horizonte de 14 días.
+- Exactamente `14` comidas en cada franja (`Desayuno`, `Comida`, `Cena`, `Tentempié`).
+- Para cada persona, energía y macros acumulados en los 14 días deben estar entre el `90 %` y el `110 %` del objetivo quincenal (`14 × objetivo diario`).
+- Nutrientes adicionales activos, mínimos semanales de grupos (`2 × mínimo`), límites de repetición por receta (`maxRecipeRepetitions`) y recetas fijadas (`locks`, con prevalidación estricta de intervalos en cada día fijado) se aplican sin relajarse.
+- Si están incompletos los datos nutricionales necesarios (incluido el sodio por ración), el optimizador falla de forma explícita en vez de tratar los desconocidos como cero.
+
+La compra usa envases enteros y tiene en cuenta existencias actuales; las fechas de caducidad limitan qué existencias se cuentan como utilizables antes de expirar.
 
 ## Función objetivo implementada
 
@@ -32,38 +37,36 @@ coste de envases
 + 0,03 × (4 − valoración) por receta elegida
 ```
 
-Los términos de sodio, repetición, sobrante y valoración son ponderaciones de la función objetivo expresadas en unidades equivalentes al coste; no son límites máximos. Por tanto, minimizar la función no implica minimizar el sodio por separado. El sodio por ración debe estar conocido para las recetas seleccionables.
+Al pagar envases enteros y penalizar sobrantes, el MILP tiende a elegir un grupo reducido y manejable de recetas repetibles que compartan ingredientes (aprovechando cada kilo de arroz, pescado o patatas entre recetas) y controlen el hastío mediante la penalización de repeticiones y el tope opcional `maxRecipeRepetitions`.
 
-## Flujo de resolución
+## Flujo de resolución y asignación diaria
 
 ```mermaid
 flowchart TD
-  Input[Perfiles, recetas, productos, locks] --> Validate[Validar forma, nutrientes, fechas y objetivos]
-  Validate --> Candidates[Elegir candidatas rotatorias por franja]
-  Candidates --> Build[Construir modelo entero mixto]
-  Build --> Solve[HiGHS en worker Node.js · límite 8 s]
-  Solve --> Status{¿Solución aceptable?}
-  Status -->|Optimal / factible verificada| Check[Verificar restricciones e integralidad]
-  Status -->|Inviable con candidatas reducidas| Full[Reconstruir con todas las recetas]
-  Full --> Solve
-  Status -->|Otro estado o modelo inviable| Error[Devolver motivo; no relajar restricciones]
-  Check --> Result[Menú, envases y sobrantes]
+  Input[Perfiles, recetas, productos, locks] --> Validate[Validar forma, nutrientes, fechas, objetivos y días fijados]
+  Validate --> Build[Construir MILP compacto por frecuencias O(nnz)]
+  Build --> Solve[HiGHS WASM en Web Worker del navegador]
+  Solve --> Status{¿Solución verificada?}
+  Status -->|Optimal / factible verificada| Schedule[Asignar días sin repetir consecutivas y suavizar porciones]
+  Schedule --> Totals[Recalcular envases y sobrantes exactos del calendario]
+  Totals --> Result[Menú 14 días, envases y sobrantes]
+  Status -->|Inviable o sin solución verificada| Error[Devolver motivo; flexible solo como último recurso]
 ```
 
-Al haber más de tres recetas para una franja, la búsqueda inicial retiene las dos de mayor energía y completa hasta tres mediante una rotación por día. Si esa variante reducida es inviable, el cálculo se repite con el conjunto completo. El solver dispone de ocho segundos y un gap relativo objetivo del 1 %. Un resultado `Time limit reached` solo se acepta si pasa la validación posterior; se etiqueta como factible y no como óptimo probado. La aplicación no relaja automáticamente los objetivos.
+El solver se ejecuta primero siempre en modo MILP estricto mediante **HiGHS WASM en un Web Worker del navegador** (evitando el corte de `60 s` de Vercel). La serialización LP indexa únicamente términos no nulos (`O(nnz)`), reduciendo un catálogo de ~467 recetas de `>20 000` variables binarias a `~2 300` variables enteras y unos pocos milisegundos de construcción.
 
-## Datos: precio no es nutrición
+Una vez obtenidas las frecuencias `n[r]` y porciones totales `x[r,p]`:
 
-La integración de Mercadona normaliza el identificador, nombre, precio, tamaño/unidad y procedencia cuando están disponibles. El modelo actual necesita valores nutricionales a nivel de receta por ración, y sodio explícito; nutrientes adicionales se activan según los objetivos de perfil. No se extraen ni infieren nutrientes desde las imágenes del catálogo en el flujo actual. Un precio y un peso neto no permiten deducir calorías, grasas, proteína, carbohidratos, sodio u otros micronutrientes. La composición debe capturarse desde una etiqueta/fuente fiable y vincularse a los ingredientes mediante un flujo futuro de revisión.
+1. Se reparten las `n[r]` apariciones en los `14` días respetando fijaciones, priorizando stock próximo a caducar, equilibrando grupos semanales entre semana 1 y semana 2, y evitando repeticiones consecutivas siempre que sea posible (`max(n[r]) ≤ 7`).
+2. Se distribuyen los medios platos enteros exactos `x[r,p]` entre las `n[r]` apariciones.
+3. Un suavizado determinista intercambia días dentro de cada franja únicamente si mantiene la ausencia de repeticiones consecutivas, los grupos semanales y el uso previo a caducidad, reduciendo la desviación diaria de macros.
+4. La lista de envases y sobrantes se calcula a partir del calendario final de `56` comidas para garantizar coherencia exacta.
 
 ## Limitaciones conocidas
 
-- Un menú factible satisface las restricciones que se han configurado; la variedad depende de sus límites y preferencias opcionales, mientras que alergias e inocuidad no son variables de este modelo.
-- Los límites nutricionales y penalizaciones dependen de datos introducidos; los datos sintéticos no son aptos para orientar decisiones reales.
-- El límite diario de ±10 % es una configuración de esta implementación.
-- La variedad tiene penalización y límites opcionales, pero no se modelan todos los aspectos de aceptabilidad, saciedad, cultura o preparación.
-- El cálculo estima una compra quincenal en una sola operación; no planifica dos compras ni la conservación real de todos los productos.
-- La selección rotatoria reduce el tamaño de la primera búsqueda. El fallback busca en el conjunto completo solo ante inviabilidad, por lo que una solución reducida factible puede no ser el óptimo global.
-- El balance de sodio es una penalización, no un máximo; los perfiles pueden activar otros límites estrictos usando los datos registrados en las recetas.
+- Las alergias e inocuidad no son variables de este modelo; los perfiles con restricciones textuales se bloquean hasta soportar verificación automática.
+- Los límites nutricionales de `±10 %` en el MILP compacto se aplican sobre el acumulado de 14 días y luego el suavizado equilibra cada día.
+- Un resultado `Time limit reached` solo se acepta si pasa la comprobación independiente `isFeasibleSolution` y se etiqueta como `feasible` (no como óptimo probado).
+- El modo flexible (`lib/flexible-plan.mjs`) es exclusivamente un último recurso cuando el MILP estricto no devuelve solución verificada.
 
-Para ver cómo el optimizador se conecta a la interfaz, el worker y los endpoints, consulta [Arquitectura](arquitectura.md).
+Para ver cómo el optimizador se conecta a la interfaz, los workers y los endpoints, consulta [Arquitectura](arquitectura.md).
