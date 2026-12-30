@@ -12,6 +12,7 @@ import {
   Wheat,
 } from "lucide-react";
 import { profileObjectivesComplete } from "../lib/dashboard-state.mjs";
+import { formatEur } from "../lib/format.mjs";
 import type { State } from "../lib/types";
 
 type Destination = "Perfiles" | "Recetas" | "Menú" | "Biblioteca" | "Compra";
@@ -130,7 +131,7 @@ function ReadinessStrip({
   const uniqueRecipes = new Set(plan.map((item) => item.recipeId)).size;
   const planTotal = (data?.shopping ?? []).reduce((sum, item) => sum + item.price * item.packages, 0);
   const planDescription = planCount > 0
-    ? `${uniqueRecipes} recetas distintas · ${planTotal.toFixed(2)} € estimados.`
+    ? `${uniqueRecipes} recetas distintas · ${formatEur(planTotal)} estimados.`
     : "Generad 14 días de comidas en un clic.";
   return (
     <section className="status-grid" aria-label="Resumen de vuestra mesa">
@@ -252,7 +253,7 @@ export default function WellnessHome({ navigate, data }: Props) {
           <div className="honesty-strip">
             <Check size={17} />
             <p>
-              Las alergias todavía no se comprueban automáticamente y las recetas sin sodio conocido quedan fuera del cálculo.
+              Las alergias todavía no se comprueban automáticamente. Las recetas sin sodio conocido quedan fuera del cálculo, y las importadas de PDF usan una estimación base marcada («Sodio estimado») hasta que la confirméis.
             </p>
           </div>
         </div>

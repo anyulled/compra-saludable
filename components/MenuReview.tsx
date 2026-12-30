@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { formatNum } from "../lib/format.mjs";
 import { nutrients } from "../lib/nutrients.mjs";
 import { daySummary } from "../lib/plan-review.mjs";
 import type { State, Meal, Recipe } from "../lib/types";
@@ -22,7 +23,7 @@ function ExtraNutrientLine({
     <span className="extra-line" key={nutrient.key}>
       <br />
       {nutrient.label}: {value.known === value.total
-        ? `${value.amount.toFixed(1)} ${nutrient.unit}`
+        ? `${formatNum(value.amount, 1)} ${nutrient.unit}`
         : `datos de ${value.known}/${value.total} comidas`} · {nutrient.direction === "min" ? "mín." : "máx."} {profile.nutritionGoals?.[nutrient.goal as keyof NonNullable<typeof profile.nutritionGoals>]} {nutrient.unit}/día
     </span>
   );
@@ -80,7 +81,7 @@ function DayNutrition({ data, day }: { data: State; day: number }) {
                 {showVitD && (
                   <>
                     <br />
-                    Vitamina D: {sum.vitaminD.knownMcg.toFixed(1)} µg
+                    Vitamina D: {formatNum(sum.vitaminD.knownMcg, 1)} µg
                     {profile.vitaminDGoalMcg !== undefined ? ` · ref. ${profile.vitaminDGoalMcg} µg/día` : ""}
                   </>
                 )}
@@ -106,6 +107,7 @@ type Props = {
   stale: boolean;
   dirty: boolean;
   updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+  onGenerate?: () => void;
   onDiscardPending?: () => void;
 };
 
@@ -150,9 +152,40 @@ function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
   );
 }
 
-function ReviewPendingWarning({ stale, dirty, onDiscardPending }: {
+function DiscardConfirmButton({ onDiscardPending }: { onDiscardPending: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button type="button" className="text-button" onClick={() => setConfirming(true)}>
+        Descartar cambios
+      </button>
+    );
+  }
+  return (
+    <span className="confirm-inline">
+      <span>¿Seguro?</span>
+      <button
+        type="button"
+        className="text-button danger-button"
+        onClick={() => {
+          setConfirming(false);
+          onDiscardPending();
+        }}
+      >
+        Sí, descartar
+      </button>
+      <button type="button" className="text-button" onClick={() => setConfirming(false)}>
+        Cancelar
+      </button>
+    </span>
+  );
+}
+
+function ReviewPendingWarning({ stale, dirty, busy, onGenerate, onDiscardPending }: {
   stale: boolean;
   dirty: boolean;
+  busy: boolean;
+  onGenerate?: () => void;
   onDiscardPending?: () => void;
 }) {
   if (!dirty && !stale) return null;
@@ -162,21 +195,24 @@ function ReviewPendingWarning({ stale, dirty, onDiscardPending }: {
         {stale ? "Los datos usados para este menú han cambiado. " : ""}
         {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
       </span>
-      {dirty && onDiscardPending && (
-        <button type="button" className="text-button" onClick={onDiscardPending}>
-          Descartar cambios
-        </button>
-      )}
+      <div className="row-actions">
+        {onGenerate && (
+          <button type="button" className="secondary" disabled={busy} onClick={onGenerate}>
+            Recalcular menú
+          </button>
+        )}
+        {dirty && onDiscardPending && <DiscardConfirmButton onDiscardPending={onDiscardPending} />}
+      </div>
     </div>
   );
 }
 
-export default function MenuReview({ data, busy, stale, dirty, updateLock, onDiscardPending }: Props) {
+export default function MenuReview({ data, busy, stale, dirty, updateLock, onGenerate, onDiscardPending }: Props) {
   const [week, setWeek] = useState<WeekFilter>("week1");
   const days = visibleDayIndexes(week);
   return (
     <>
-      <ReviewPendingWarning stale={stale} dirty={dirty} onDiscardPending={onDiscardPending} />
+      <ReviewPendingWarning stale={stale} dirty={dirty} busy={busy} onGenerate={onGenerate} onDiscardPending={onDiscardPending} />
       <div className="week-tabs" role="group" aria-label="Filtrar días del menú">
         <button type="button" aria-pressed={week === "week1"} className={week === "week1" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week1")}>Semana 1 (días 1–7)</button>
         <button type="button" aria-pressed={week === "week2"} className={week === "week2" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week2")}>Semana 2 (días 8–14)</button>

@@ -34,7 +34,7 @@ test('compara escenarios secuencialmente, avisa si cambian los datos y respeta e
   assert.equal(bodies[1].products[0].stock, 0);
   assert.equal(bodies[2].products[0].price, 2.2);
   assert.equal(data.products[0].stock, 30);
-  assert.equal(screen.getAllByText('4.00 €').length, 3);
+  assert.equal(screen.getAllByText('4,00 €').length, 3);
   assert.equal(screen.getAllByText('A: 10 mg · B: 20 mg').length, 3);
   view.rerender(React.createElement(ScenarioCompare, { data: { ...data, products: [{ ...data.products[0], price: 3 }] } }));
   assert.match(screen.getByText(/Los datos han cambiado/).textContent, /vuelve a calcularla/);
@@ -54,5 +54,5 @@ test('muestra un error por escenario y continúa con las comparaciones restantes
   await waitFor(() => assert.ok(screen.getByText('Sin conexión')));
   assert.ok(screen.getByText('Objetivos incompatibles'));
   await waitFor(() => assert.equal(count, 3));
-  assert.ok(screen.getByText('0.00 €'));
+  assert.ok(screen.getByText('0,00 €'));
 });

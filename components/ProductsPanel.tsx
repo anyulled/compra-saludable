@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PackagePlus, Plus } from "lucide-react";
+import { formatDateEs, formatEur, formatProductSource } from "../lib/format.mjs";
 import type { Product } from "../lib/types";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -35,34 +36,58 @@ function DraftNumberInput({
   value,
   step = "0.1",
   className,
-  style,
+  ariaLabel,
   fallback = 0,
   onCommit,
 }: {
   value: number;
   step?: string;
   className?: string;
-  style?: React.CSSProperties;
+  ariaLabel?: string;
   fallback?: number;
   onCommit: (next: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   const [lastSynced, setLastSynced] = useState(value);
+  const timerRef = useRef<number | null>(null);
+
   if (value !== lastSynced) {
     setLastSynced(value);
     setDraft(String(value));
   }
 
-  const handleChange = (raw: string) => {
-    setDraft(raw);
-    const next = parseNonNegative(raw);
-    if (next !== null) onCommit(next);
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
   };
 
-  const handleBlur = () => {
-    const next = parseNonNegative(draft) ?? fallback;
-    setDraft(String(next));
-    onCommit(next);
+  useEffect(() => clearTimer, []);
+
+  const commitDraft = (raw: string, useFallback: boolean) => {
+    clearTimer();
+    const parsed = parseNonNegative(raw);
+    const next = parsed ?? (useFallback ? fallback : null);
+    if (next === null) return;
+    if (useFallback) setDraft(String(next));
+    if (next !== value) onCommit(next);
+  };
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      commitDraft(raw, false);
+    }, 500);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitDraft(draft, true);
+    }
   };
 
   return (
@@ -71,10 +96,11 @@ function DraftNumberInput({
       min="0"
       step={step}
       className={className}
-      style={style}
+      aria-label={ariaLabel}
       value={draft}
       onChange={(event) => handleChange(event.target.value)}
-      onBlur={handleBlur}
+      onBlur={() => commitDraft(draft, true)}
+      onKeyDown={handleKeyDown}
     />
   );
 }
@@ -84,6 +110,8 @@ function ProductEntry({ value, onChange, onAdd }: {
   onChange: (value: Product) => void;
   onAdd: () => void;
 }) {
+  const formattedSource = formatProductSource(value.source);
+  const showSourcePreview = Boolean(formattedSource && formattedSource !== value.source.trim());
   return (
     <section className="card">
       <h2>Añadir producto</h2>
@@ -94,7 +122,10 @@ function ProductEntry({ value, onChange, onAdd }: {
         <NumberField label="Precio por envase (€)" value={value.price} onChange={(price) => onChange({ ...value, price })} step="0.01" />
         <NumberField label="Existencias en casa" value={value.stock} onChange={(stock) => onChange({ ...value, stock })} />
         <Field label="Caducidad de existencias (opcional)"><input type="date" value={value.expiresOn || ""} onChange={(e) => onChange({ ...value, expiresOn: e.target.value || undefined })} /></Field>
-        <Field label="Origen del dato"><input value={value.source} onChange={(e) => onChange({ ...value, source: e.target.value })} /></Field>
+        <Field label="Origen del dato">
+          <input value={value.source} onChange={(e) => onChange({ ...value, source: e.target.value })} />
+          {showSourcePreview && <span className="help">{formattedSource}</span>}
+        </Field>
       </div>
       <button className="primary" onClick={onAdd}><Plus size={17} /> Añadir producto</button>
     </section>
@@ -138,6 +169,16 @@ function ProductDeleteControls({ product, onDelete }: {
   );
 }
 
+function productMeta(product: Product) {
+  const parts = [
+    `${product.size} ${product.unit} / envase`,
+    `${product.stock} ${product.unit} en casa`,
+  ];
+  const sourceLabel = formatProductSource(product.source);
+  if (sourceLabel) parts.push(sourceLabel);
+  return parts.join(" · ");
+}
+
 function ProductRow({ product, update, onDelete }: {
   product: Product;
   update: (id: string, patch: Partial<Product>) => void;
@@ -149,7 +190,10 @@ function ProductRow({ product, update, onDelete }: {
         <div className="recipe-card-head">
           <div>
             <strong>{product.name}</strong>
-            <p>{product.size} {product.unit} / envase · {product.stock} {product.unit} en casa</p>
+            <p>{productMeta(product)}</p>
+            {product.expiresOn && (
+              <span className="expiry-badge">Cad. {formatDateEs(product.expiresOn)}</span>
+            )}
           </div>
           <div className="row-actions">
             <label className="field" style={{ marginBottom: 0 }}>
@@ -157,23 +201,23 @@ function ProductRow({ product, update, onDelete }: {
               <DraftNumberInput
                 value={product.stock}
                 className="inline-stock-input"
-                style={{ width: "84px" }}
+                ariaLabel={`Existencias de ${product.name} (${product.unit})`}
                 onCommit={(stock) => update(product.id, { stock })}
               />
             </label>
-            <b>{product.price.toFixed(2)} €</b>
+            <b>{formatEur(product.price)}</b>
           </div>
         </div>
         <details className="product-details">
           <summary>Editar existencias o precio</summary>
           <div className="product-details-body">
             <div className="form-grid three">
-              <Field label="Nombre"><input value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
-              <Field label="Tamaño del envase"><DraftNumberInput value={product.size} fallback={product.size} onCommit={(size) => update(product.id, { size })} /></Field>
-              <Field label="Unidad"><select value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
-              <Field label={`Existencias actuales (${product.unit})`}><DraftNumberInput value={product.stock} onCommit={(stock) => update(product.id, { stock })} /></Field>
-              <Field label="Precio por envase (€)"><DraftNumberInput value={product.price} step="0.01" onCommit={(price) => update(product.id, { price })} /></Field>
-              <Field label="Caducidad de existencias"><input type="date" value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+              <Field label="Nombre"><input aria-label={`Nombre de ${product.name}`} value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
+              <Field label="Tamaño del envase"><DraftNumberInput ariaLabel={`Tamaño del envase de ${product.name}`} value={product.size} fallback={product.size} onCommit={(size) => update(product.id, { size })} /></Field>
+              <Field label="Unidad"><select aria-label={`Unidad de ${product.name}`} value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
+              <Field label={`Existencias actuales (${product.unit})`}><DraftNumberInput ariaLabel={`Existencias actuales de ${product.name} (${product.unit})`} value={product.stock} onCommit={(stock) => update(product.id, { stock })} /></Field>
+              <Field label="Precio por envase (€)"><DraftNumberInput ariaLabel={`Precio por envase de ${product.name} (€)`} value={product.price} step="0.01" onCommit={(price) => update(product.id, { price })} /></Field>
+              <Field label="Caducidad de existencias"><input type="date" aria-label={`Caducidad de existencias de ${product.name}`} value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
             </div>
             <ProductDeleteControls product={product} onDelete={onDelete} />
           </div>

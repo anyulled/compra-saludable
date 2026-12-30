@@ -66,6 +66,7 @@ body {
   max-width: 310px;
   color: var(--muted);
   line-height: 1.7;
+  text-wrap: pretty;
 }
 .google-button {
   min-height: 48px;
@@ -81,7 +82,11 @@ body {
   transition: background 120ms ease;
 }
 .google-button[aria-disabled="true"] {
-  opacity: 0.55;
+  background: #e6eae4;
+  color: #4f5f55;
+  border-color: #ccd3ca;
+  opacity: 1;
+  cursor: not-allowed;
   pointer-events: none;
 }
 .google-button:hover {
@@ -126,8 +131,16 @@ textarea {
 button {
   cursor: pointer;
 }
-button:disabled {
-  opacity: 0.6;
+button:disabled,
+.primary:disabled,
+.secondary:disabled,
+.danger-button:disabled,
+.primary.danger-button:disabled,
+.secondary.danger-button:disabled {
+  background: #e6eae4;
+  color: #4f5f55;
+  border: 1px solid #ccd3ca;
+  opacity: 1;
   cursor: not-allowed;
 }
 button.is-busy,
@@ -263,6 +276,50 @@ button[aria-busy="true"] {
   gap: 24px;
   flex-shrink: 0;
 }
+.mobile-brand {
+  display: none;
+}
+.account-menu {
+  position: relative;
+}
+.account-menu > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.account-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.account-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 920;
+  min-width: 220px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px #263b321f;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.account-menu-email {
+  color: var(--muted);
+  font-weight: 600;
+  word-break: break-all;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.account-menu-panel .text-button {
+  text-align: left;
+  padding: 6px 0;
+}
 .save-pill {
   display: inline-flex;
   align-items: center;
@@ -279,6 +336,30 @@ button[aria-busy="true"] {
   font-weight: 700;
   letter-spacing: 0.2px;
   white-space: nowrap;
+}
+.save-pill.saving {
+  background: #f9f3e0;
+  border-color: #e5d29c;
+  color: #5f4510;
+}
+.save-pill.saving::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8a6418;
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
 }
 .slash {
   padding: 0 10px;
@@ -362,13 +443,13 @@ h1 em {
   justify-content: center;
   gap: 10px;
   font-weight: 700;
-  font-size: 12px;
+  font-size: 13px;
 }
 .primary {
   background: #315f49;
   color: white;
 }
-.primary:hover {
+.primary:hover:not(:disabled) {
   background: #244b38;
 }
 .secondary {
@@ -738,6 +819,69 @@ textarea {
   background: var(--green);
   transition: width 200ms ease;
 }
+.calc-progress-indeterminate {
+  position: relative;
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: #dbe6d7;
+  overflow: hidden;
+}
+.calc-progress-indeterminate > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  border-radius: 999px;
+  background: var(--green);
+  animation: indeterminate-bar 1.4s ease-in-out infinite;
+}
+@keyframes indeterminate-bar {
+  0% {
+    left: -35%;
+  }
+  100% {
+    left: 100%;
+  }
+}
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 12px 32px #263b3233;
+  overflow: hidden;
+}
+.undo-toast button {
+  border: 1px solid #d5e2d2;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.undo-toast-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #8cc49b;
+  transform-origin: left center;
+}
 .calc-status {
   display: flex;
   align-items: center;
@@ -894,7 +1038,12 @@ textarea {
 }
 .crossed {
   text-decoration: line-through;
-  opacity: 0.55;
+  color: #54665c;
+}
+.crossed p,
+.crossed strong {
+  color: #54665c;
+  text-decoration: line-through;
 }
 @media (max-width: 900px) {
   .hero-illustration {
@@ -920,43 +1069,19 @@ textarea {
   .shell {
     display: block;
   }
-  .sidebar {
-    position: static;
-    width: 100%;
-    height: auto;
-    padding: 15px;
-  }
-  .brand {
-    padding: 0;
-  }
-  .nav-label,
-  .nav-group-label,
-  .side-note,
-  .side-bottom {
+  aside.sidebar {
     display: none;
   }
-  .nav-group,
-  .nav-group:first-child {
-    display: contents;
-    margin-top: 0;
-  }
-  nav {
-    display: flex;
-    overflow-x: auto;
-    margin-top: 14px;
-    gap: 4px;
-    padding-bottom: 4px;
-    scrollbar-width: thin;
-  }
-  .nav {
-    width: auto;
+  .mobile-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-dm-serif), "DM Serif Display", Georgia, serif;
+    font-size: 18px;
+    font-weight: 400;
+    color: var(--ink);
+    letter-spacing: 0;
     white-space: nowrap;
-    padding: 10px;
-    font-size: 12px;
-    flex-shrink: 0;
-  }
-  .nav svg {
-    width: 15px;
   }
   .topbar {
     height: 56px;
@@ -968,6 +1093,12 @@ textarea {
   }
   .topbar-secondary {
     display: none;
+  }
+  input,
+  select,
+  textarea,
+  .meal-choice select {
+    font-size: 16px;
   }
   .content {
     padding: 35px 20px 0;
@@ -985,7 +1116,9 @@ textarea {
     margin-bottom: 45px;
   }
   .steps,
-  .profile-grid {
+  .profile-grid,
+  .form-grid,
+  .form-grid.three {
     grid-template-columns: 1fr;
   }
   .steps > button {
@@ -997,9 +1130,6 @@ textarea {
   }
   .plan-grid {
     grid-template-columns: 1fr;
-  }
-  .form-grid.three {
-    grid-template-columns: 1fr 1fr;
   }
   .ingredient-edit {
     grid-template-columns: 1fr 1fr;
@@ -1208,9 +1338,50 @@ textarea {
   color: var(--ink);
 }
 
-/* Home: evidence and planning */
 .wellness-home {
   color: #263d31;
+}
+.how-it-works {
+  margin: 24px 0 28px;
+}
+.how-it-works-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.how-step {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.how-step small {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--accent-text);
+}
+.how-step h3 {
+  font-family: var(--font-dm-serif), "DM Serif Display", Georgia, serif;
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--ink);
+}
+.how-step p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+@media (max-width: 780px) {
+  .how-it-works-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .wellness-hero {
   position: relative;
@@ -1647,6 +1818,41 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  align-items: flex-start;
+}
+.storage-recommended {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.recommended-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e8f1e6;
+  border: 1px solid #cce0c6;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.discard-confirm {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #f0dfd8;
+  border-radius: 10px;
+  background: #fff8f6;
+  color: #7a2d21;
+  font-size: 13px;
+  font-weight: 600;
+}
+.discard-confirm > span {
+  flex: 1 1 220px;
 }
 .storage-status {
   color: #4e6655;
@@ -1799,6 +2005,20 @@ textarea {
 .danger-button {
   background: #faece7;
   color: #8f3124;
+}
+.primary.danger-button {
+  background: #8f3124;
+  color: #fff;
+  border: 1px solid #8f3124;
+}
+.primary.danger-button:hover:not(:disabled) {
+  background: #70251b;
+  color: #fff;
+  border-color: #70251b;
+}
+.primary.danger-button:focus-visible {
+  outline: 2px solid #8f3124;
+  outline-offset: 2px;
 }
 .toolbar-actions {
   display: flex;
@@ -1957,6 +2177,14 @@ textarea {
   align-items: center;
   gap: 8px;
 }
+.row-actions {
+  align-items: flex-end;
+}
+.product-card .row-actions b {
+  margin-left: 0;
+  padding-bottom: 7px;
+  white-space: nowrap;
+}
 
 .confirm-inline {
   font-size: 12px;
@@ -2028,8 +2256,7 @@ textarea {
   font-size: 12px;
   font-weight: 700;
 }
-.subview-tabs button.active,
-.subview-tabs button[aria-selected="true"] {
+.subview-tabs button.active {
   background: var(--green);
   border-color: var(--green);
   color: #fff;
@@ -2095,6 +2322,19 @@ textarea {
   font-size: 11px;
   font-weight: 700;
 }
+.expiry-badge,
+.sodium-estimated-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fcf3df;
+  border: 1px solid #e5d29c;
+  color: #6b4b12;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 
 .shopping-usage {
   font-size: 11px;
@@ -2133,7 +2373,8 @@ textarea {
   .page-title {
     font-size: clamp(28px, 6vw, 34px);
   }
-  .notice {
+  .notice,
+  .undo-toast {
     bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .bottom-nav {
@@ -2149,6 +2390,7 @@ textarea {
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
   }
   .bottom-nav button {
+    position: relative;
     min-height: 48px;
     border: 0;
     background: none;
@@ -2167,12 +2409,37 @@ textarea {
     background: #eef4ec;
     border-radius: 8px;
   }
+  .bottom-nav .nav-count {
+    position: absolute;
+    top: 4px;
+    right: calc(50% - 22px);
+    margin-left: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #eaf1e9;
+    color: var(--accent-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
   .filter-pill,
   .subview-tabs button,
   .meal-choice select,
   .notice button,
+  .review-check {
+    min-height: 44px;
+  }
+  .recipe-details > summary,
+  .product-details > summary,
+  .text-button,
+  .group-checkboxes label,
   .lock-choice {
     min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 
@@ -2183,5 +2450,9 @@ textarea {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .save-pill.saving::before,
+  .calc-progress-indeterminate > span {
+    animation: none !important;
   }
 }

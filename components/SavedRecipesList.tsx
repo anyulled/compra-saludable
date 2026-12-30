@@ -17,13 +17,26 @@ function countUnlinkedIngredients(recipe: Recipe) {
   return (recipe.ingredients || []).filter((ingredient) => !ingredient.productId && ingredient.name?.trim()).length;
 }
 
+function isSodiumEstimated(recipe: Recipe) {
+  return Number.isFinite(recipe.sodiumMg) && /estimado/i.test(recipe.nutritionExtrasSource || "");
+}
+
 function RecipeCompletenessBadges({ recipe }: { recipe: Recipe }) {
-  const missingSodium = recipe.sodiumMg === undefined || recipe.sodiumMg === null;
+  const missingSodium = !Number.isFinite(recipe.sodiumMg);
+  const estimatedSodium = isSodiumEstimated(recipe);
   const unlinkedCount = countUnlinkedIngredients(recipe);
   return (
     <div className="badge-row">
       <span className="meal-pill">{recipe.meal}</span>
       {missingSodium && <span className="warn-pill">Falta sodio</span>}
+      {estimatedSodium && (
+        <span
+          className="sodium-estimated-badge"
+          title={recipe.nutritionExtrasSource || "Sodio estimado automáticamente"}
+        >
+          Sodio estimado
+        </span>
+      )}
       {unlinkedCount > 0 && <span className="warn-pill">{`${unlinkedCount} sin producto`}</span>}
     </div>
   );
@@ -46,12 +59,22 @@ function RecipeRowActions({
   return (
     <div className="row-actions">
       {onEdit && (
-        <button type="button" className="secondary" onClick={() => onEdit(recipe)}>
+        <button
+          type="button"
+          className="secondary"
+          aria-label={`Editar ${recipe.name}`}
+          onClick={() => onEdit(recipe)}
+        >
           Editar
         </button>
       )}
       {onDelete && !confirmingDelete && (
-        <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
+        <button
+          type="button"
+          className="secondary danger-button"
+          aria-label={`Eliminar ${recipe.name}`}
+          onClick={() => setConfirmingDelete(true)}
+        >
           Eliminar
         </button>
       )}
@@ -61,6 +84,7 @@ function RecipeRowActions({
           <button
             type="button"
             className="secondary danger-button"
+            aria-label={`Confirmar eliminación de ${recipe.name}`}
             onClick={() => {
               setConfirmingDelete(false);
               onDelete(recipe);
@@ -68,7 +92,12 @@ function RecipeRowActions({
           >
             Confirmar
           </button>
-          <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
+          <button
+            type="button"
+            className="secondary"
+            aria-label={`Cancelar eliminación de ${recipe.name}`}
+            onClick={() => setConfirmingDelete(false)}
+          >
             Cancelar
           </button>
         </span>
@@ -97,15 +126,32 @@ function RecipeAdvancedDetails({ recipe, update }: {
       <div className="recipe-details-body">
         <label className="field">
           <span>Sodio por ración (mg; vacío si se desconoce)</span>
-          <input type="number" min="0" value={recipe.sodiumMg ?? ""} onChange={(event) => update(recipe.id, { sodiumMg: event.target.value === "" ? undefined : Number(event.target.value) })} />
+          <input
+            type="number"
+            min="0"
+            aria-label={`Sodio por ración (mg) para ${recipe.name}`}
+            value={recipe.sodiumMg ?? ""}
+            onChange={(event) => update(recipe.id, { sodiumMg: event.target.value === "" ? undefined : Number(event.target.value) })}
+          />
         </label>
         <label className="field">
           <span>Vitamina D por ración (µg; vacío si se desconoce)</span>
-          <input type="number" min="0" step="0.1" value={recipe.vitaminDMcg ?? ""} onChange={(event) => updateVitaminD(recipe.id, event.target.value, update)} />
+          <input
+            type="number"
+            min="0"
+            step="0.1"
+            aria-label={`Vitamina D por ración (µg) para ${recipe.name}`}
+            value={recipe.vitaminDMcg ?? ""}
+            onChange={(event) => updateVitaminD(recipe.id, event.target.value, update)}
+          />
         </label>
         <label className="field">
           <span>Fuente de vitamina D</span>
-          <input value={recipe.vitaminDSource || ""} onChange={(event) => update(recipe.id, { vitaminDSource: event.target.value })} />
+          <input
+            aria-label={`Fuente de vitamina D para ${recipe.name}`}
+            value={recipe.vitaminDSource || ""}
+            onChange={(event) => update(recipe.id, { vitaminDSource: event.target.value })}
+          />
         </label>
         <NutritionExtras recipe={recipe} update={(patch) => update(recipe.id, patch)} />
       </div>
@@ -120,6 +166,7 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
   onDelete?: (recipe: Recipe) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const estimatedSodium = isSodiumEstimated(recipe);
   return (
     <article className="list-row recipe-card">
       <div className="recipe-card-body">
@@ -131,7 +178,7 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
             </div>
             <p>
               {recipe.calories} kcal · P {recipe.protein} g · C {recipe.carbs} g · G {recipe.fat} g
-              {recipe.sodiumMg !== undefined ? ` · Sodio ${recipe.sodiumMg} mg` : ""}
+              {Number.isFinite(recipe.sodiumMg) ? ` · Sodio ${recipe.sodiumMg} mg${estimatedSodium ? " (estimado)" : ""}` : ""}
             </p>
           </div>
           <label className="rating">
@@ -141,6 +188,7 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
               value={recipe.rating}
               onChange={(event) => update(recipe.id, { rating: Number(event.target.value) || 0 })}
             >
+              {recipe.rating === 0 && <option value="0">Sin valorar</option>}
               {RATING_OPTIONS.map((option) => (
                 <option key={option.value} value={String(option.value)}>
                   {option.label}

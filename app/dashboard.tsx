@@ -17,6 +17,7 @@ import { extractRecipe } from "../lib/recipe-extraction.mjs";
 import { getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { mercadonaResultMessage, requireMercadonaPrice } from "../lib/mercadona-lookup.mjs";
 import {
+  applyChosenIngredientBatch,
   clearPendingPlanLocks,
   collectDraftDocumentPaths,
   inferNoticeTone,
@@ -32,6 +33,7 @@ import {
 } from "../lib/dashboard-state.mjs";
 import { isCurrentPdfPreview, isHouseholdPdfPath } from "../lib/pdf-preview-state.mjs";
 import { notifyBatchReady, pdfImportBlockMessage, requestBrowserNotificationPermission, runWithConcurrency } from "../lib/pdf-batch.mjs";
+import type { BatchProductAssignment } from "../components/IngredientProductResolver";
 import type { PdfImportJobView } from "../components/RecipeReviewPanels";
 import { persistSuccessfulPdfBatch, prepareStoredPdfDrafts } from "../lib/pdf-upload-workflow";
 import { matchIngredientOptions, matchRecipeIngredients } from "../lib/recipe-product-match.mjs";
@@ -62,7 +64,7 @@ async function resolveBatchIngredientsMercadona(
   autoApproved: Recipe[],
   existingRecipes: Recipe[],
   setProgress: (p: string) => void,
-  applyMatches: (results: any[]) => void,
+  applyMatches: (results: Array<{ query: string; products: IngredientProductOption[] }>) => void,
 ) {
   if (autoApproved.length === 0) return;
   setProgress("Buscando ingredientes en Mercadona por lotes…");
@@ -79,7 +81,7 @@ async function resolveBatchIngredientsMercadona(
         if (Array.isArray(results)) applyMatches(results);
       }
     } catch {
-      // Non-blocking lookup failure
+      return;
     }
   }
 }
@@ -105,9 +107,19 @@ function planResultMessage(result: { solutionStatus?: string }) {
   return "Menú de 14 días generado.";
 }
 
+function focusRecipeEditor() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  window.requestAnimationFrame?.(() => {
+    const target = document.getElementById("recipe-editor") || document.getElementById("recipe-editor-name");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("recipe-editor-name")?.focus();
+  });
+}
+
 function trapModalTab(event: KeyboardEvent, container: HTMLElement | null) {
   if (event.key !== "Tab" || !container) return;
-  const focusable = Array.from(container.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled])"));
+  const selector = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])";
+  const focusable = Array.from(container.querySelectorAll<HTMLElement>(selector));
   if (focusable.length === 0) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
@@ -133,6 +145,8 @@ function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm 
   useEffect(() => {
     if (!open) return undefined;
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     cancelRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();
@@ -141,6 +155,7 @@ function ResetRecipesModal({ open, recipeCount, draftCount, onCancel, onConfirm 
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
       previousFocusRef.current?.focus();
     };
   }, [open, onCancel]);
@@ -181,7 +196,7 @@ async function removeHouseholdDocuments(documentPaths: string[]): Promise<void> 
     const storage = getSupabaseBrowserClient().storage.from("household-documents");
     await storage.remove(documentPaths);
   } catch {
-    // Non-blocking best-effort cleanup
+    return;
   }
 }
 
@@ -230,7 +245,16 @@ export default function Dashboard({
   const [calcSeconds, setCalcSeconds] = useState(0);
   const calcControllerRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
-  const [undoAction, setUndoAction] = useState<{ label: string; run: () => void } | null>(null);
+  const [undoAction, setUndoAction] = useState<{ label: string; message: string; run: () => void } | null>(null);
+  const [undoSeconds, setUndoSeconds] = useState(0);
+  const startUndo = (next: { label: string; message: string; run: () => void }) => {
+    setUndoSeconds(7);
+    setUndoAction(next);
+  };
+  const dismissUndo = () => {
+    setUndoAction(null);
+    setUndoSeconds(0);
+  };
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -239,19 +263,21 @@ export default function Dashboard({
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [tab]);
   useEffect(() => {
-    if (!message) {
-      setUndoAction(null);
-      return undefined;
-    }
+    if (!message) return undefined;
     const tone = inferNoticeTone(message);
     if (tone === "error" || tone === "warning") return undefined;
-    const timeout = undoAction ? 7000 : 5000;
-    const timer = window.setTimeout(() => {
-      setMessage("");
-      setUndoAction(null);
-    }, timeout);
+    const timer = window.setTimeout(() => setMessage(""), 5000);
     return () => window.clearTimeout(timer);
-  }, [message, undoAction]);
+  }, [message]);
+  useEffect(() => {
+    if (!undoAction) return undefined;
+    const tick = window.setInterval(() => setUndoSeconds((s) => Math.max(0, s - 1)), 1000);
+    const expire = window.setTimeout(dismissUndo, 7000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(expire);
+    };
+  }, [undoAction]);
   useEffect(() => {
     if (!busy) return undefined;
     const timer = window.setInterval(() => setCalcSeconds((s) => s + 1), 1000);
@@ -495,6 +521,7 @@ export default function Dashboard({
     setSelectedDraft(draft.id);
     void openDocument(draft);
     setRecipe(buildRecipeFromDraft(draft, id()));
+    focusRecipeEditor();
   };
   const startEditRecipe = (saved: Recipe) => {
     if (resettingRecipes) return;
@@ -507,6 +534,7 @@ export default function Dashboard({
       foodGroups: saved.foodGroups ? [...saved.foodGroups] : undefined,
     });
     setTab("Recetas");
+    focusRecipeEditor();
   };
   const cancelEditRecipe = () => {
     setEditingRecipeId(null);
@@ -517,29 +545,29 @@ export default function Dashboard({
     const snapshot = dataRef.current;
     setData((state) => removeRecipeById(state, saved.id));
     if (editingRecipeId === saved.id) cancelEditRecipe();
-    setUndoAction({
+    startUndo({
       label: "Deshacer",
+      message: `Receta "${saved.name}" eliminada.`,
       run: () => {
         setData(snapshot);
+        dismissUndo();
         setMessage("Receta restaurada.");
-        setUndoAction(null);
       },
     });
-    setMessage(`Receta "${saved.name}" eliminada.`);
   };
   const deleteProduct = (saved: Product) => {
     if (resettingRecipes) return;
     const snapshot = dataRef.current;
     setData((state) => removeProductById(state, saved.id));
-    setUndoAction({
+    startUndo({
       label: "Deshacer",
+      message: `Producto "${saved.name}" eliminado.`,
       run: () => {
         setData(snapshot);
+        dismissUndo();
         setMessage("Producto restaurado.");
-        setUndoAction(null);
       },
     });
-    setMessage(`Producto "${saved.name}" eliminado.`);
   };
   const syncRecipeIngredients = async (targetRecipe: Recipe, savedMessage: string, sourceWasSelected: boolean) => {
     const names = [...new Set(targetRecipe.ingredients.filter((i) => !i.productId && i.name?.trim()).map((i) => i.name!.trim()))];
@@ -598,6 +626,12 @@ export default function Dashboard({
     if (resettingRecipes) return;
     setData(updateChosenIngredient.bind(null, selectedRecipe, ingredientIndex, chosen));
     setMessage(chosen.id ? `Producto ${chosen.name} asociado a ${selectedRecipe.name}.` : `El ingrediente “${selectedRecipe.ingredients[ingredientIndex]?.name || ""}” queda sin asociar.`);
+  };
+  const chooseIngredientBatch = (assignments: BatchProductAssignment[]) => {
+    if (resettingRecipes || !assignments.length) return;
+    setData((state) => applyChosenIngredientBatch(assignments, state));
+    const count = assignments.length;
+    setMessage(count === 1 ? "1 ingrediente asociado automáticamente." : `${count} ingredientes asociados automáticamente.`);
   };
   const retryIngredientSearch = async (selectedRecipe: Recipe, ingredientIndex: number) => {
     const ingredient = selectedRecipe.ingredients[ingredientIndex];
@@ -775,8 +809,11 @@ export default function Dashboard({
         storageStatus={storageStatus}
         message={message}
         setMessage={setMessage}
+        undoMessage={undoAction?.message}
+        undoSeconds={undoAction ? undoSeconds : undefined}
         onUndo={undoAction?.run}
         undoLabel={undoAction?.label}
+        onDismissUndo={dismissUndo}
         legacyCopy={legacyCopy}
         legacyWarning={legacyWarning}
         downloadLegacy={downloadLegacy}
@@ -815,6 +852,7 @@ export default function Dashboard({
         addRecipe={addRecipe}
         updateRecipe={updateRecipe}
         chooseIngredientProduct={chooseIngredientProduct}
+        onChooseBatch={chooseIngredientBatch}
         retryIngredientSearch={retryIngredientSearch}
         ready={ready}
         busy={busy}

@@ -178,11 +178,11 @@ test("la biblioteca filtra recetas y permite abrir páginas o aprobar un documen
   const recipe = { id: "r1", name: "Salmón al horno", meal: "Cena", calories: 300, approved: true };
   const data = { drafts: [page], approvedDocuments: {}, recipes: [recipe] };
   const view = render(React.createElement(Library, { data, review: (d) => opened.push(d), approveDocument: (id) => approved.push(id) }));
-  fireEvent.click(screen.getByRole("button", { name: "Abrir" }));
+  fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
   assert.equal(opened[0].id, "page-1");
   fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "approved" } });
   assert.ok(screen.getByText("Salmón al horno"));
-  assert.equal(screen.queryByRole("button", { name: "Abrir" }), null);
+  assert.equal(screen.queryByRole("button", { name: "Revisar" }), null);
   fireEvent.change(screen.getByLabelText("Buscar por nombre o archivo"), { target: { value: "inexistente" } });
   assert.ok(screen.getByText("No hay resultados para este filtro."));
   view.rerender(React.createElement(Library, { data: { ...data, drafts: [{ ...page, status: "reviewed" }] }, review: () => {}, approveDocument: (id) => approved.push(id) }));
@@ -314,7 +314,8 @@ test("dashboard carga el hogar y guarda un producto añadido manualmente", async
     assert.ok(screen.getByText("La lista llegará después."));
     fireEvent.click(screen.getAllByRole("button", { name: "Menú" })[0]);
     fireEvent.click(screen.getByRole("button", { name: /Generar menú/ }));
-    const confirm = await screen.findByRole("button", { name: /Confirmar y ver la compra/ });
+    const confirmButtons = await screen.findAllByRole("button", { name: /Confirmar y ver la compra/ });
+    const confirm = confirmButtons[0];
     assert.equal(confirm.disabled, false);
     fireEvent.click(confirm);
     const item = screen.getByText("Producto local").closest("label");
@@ -469,6 +470,7 @@ test("importar un PDF guarda el original privado y permite revisar sus páginas"
     fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
     assert.ok(await screen.findByTitle("PDF original, página 1"));
     fireEvent.click(screen.getByRole("button", { name: "No es receta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar descarte" }));
     await waitFor(() => assert.equal(stored.drafts[0].status, "discarded"), { timeout: 3000 });
     fireEvent.click(screen.getByRole("button", { name: "Reabrir" }));
     await waitFor(() => assert.equal(stored.drafts[0].status, "pending"), { timeout: 3000 });
@@ -832,6 +834,7 @@ test("mantiene la lista previa con cambios pendientes, permite descartarlos y ca
   const group = screen.getByRole("group", { name: "Filtrar días del menú" });
   assert.equal(within(group).getByRole("button", { name: "Semana 1 (días 1–7)" }).getAttribute("aria-pressed"), "true");
   fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, descartar" }));
   assert.equal(discarded, true);
   cleanup();
 
@@ -877,10 +880,10 @@ test("soporta importación no bloqueante, edición/borrado individual, vitamina 
   render(React.createElement(SavedRecipesList, {
     recipes: emptyData.recipes, update: () => {}, onEdit: (r) => { edited = r.id; }, onDelete: (r) => { deletedRecipe = r.id; },
   }));
-  fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Editar Arroz" }));
   assert.equal(edited, "r1");
-  fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar Arroz" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar eliminación de Arroz" }));
   assert.equal(deletedRecipe, "r1");
   cleanup();
 
@@ -907,6 +910,7 @@ test("soporta importación no bloqueante, edición/borrado individual, vitamina 
   assert.equal(screen.getAllByLabelText("Mínimo estricto de vitamina D (µg/día)").length, 2);
   assert.ok(screen.getByRole("alert"));
   fireEvent.click(screen.getByRole("button", { name: "Borrar restricciones" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, borrar" }));
   assert.deepEqual(profileUpdates[0], [0, { restrictions: "" }]);
   cleanup();
 
@@ -938,14 +942,14 @@ test("dashboard edita y elimina una receta y un producto individualmente", async
     await screen.findByText(/Vuestra mesa,/);
     fireEvent.click(screen.getAllByRole("button", { name: /^Recetas/ })[0]);
     const card = screen.getByText("Ensalada").closest(".recipe-card");
-    fireEvent.click(within(card).getByRole("button", { name: "Editar" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Editar Ensalada" }));
     const form = screen.getByRole("heading", { name: "Editar receta" }).closest("section");
     fireEvent.change(within(form).getByLabelText("Nombre"), { target: { value: "Ensalada templada" } });
     fireEvent.click(within(form).getByRole("button", { name: "Guardar cambios" }));
     await waitFor(() => assert.equal(stored.recipes[0].name, "Ensalada templada"), { timeout: 3000 });
     const updatedCard = screen.getByText("Ensalada templada").closest(".recipe-card");
-    fireEvent.click(within(updatedCard).getByRole("button", { name: "Eliminar" }));
-    fireEvent.click(within(updatedCard).getByRole("button", { name: "Confirmar" }));
+    fireEvent.click(within(updatedCard).getByRole("button", { name: "Eliminar Ensalada templada" }));
+    fireEvent.click(within(updatedCard).getByRole("button", { name: "Confirmar eliminación de Ensalada templada" }));
     await waitFor(() => assert.equal(stored.recipes.length, 0), { timeout: 3000 });
     fireEvent.click(screen.getAllByRole("button", { name: "Ajustes" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Productos y despensa" }));
