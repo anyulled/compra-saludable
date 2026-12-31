@@ -57,6 +57,7 @@ export type Ingredient = {
   unit?: string;
   amount: number;
   productOptions?: IngredientProductOption[];
+  ignoredForMercadona?: boolean;
 };
 export type Recipe = {
   id: string;

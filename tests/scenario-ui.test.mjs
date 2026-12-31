@@ -37,7 +37,7 @@ test('compara escenarios secuencialmente, avisa si cambian los datos y respeta e
   assert.equal(screen.getAllByText('4,00 €').length, 3);
   assert.equal(screen.getAllByText('A: 10 mg · B: 20 mg').length, 3);
   view.rerender(React.createElement(ScenarioCompare, { data: { ...data, products: [{ ...data.products[0], price: 3 }] } }));
-  assert.match(screen.getByText(/Los datos han cambiado/).textContent, /vuelve a calcularla/);
+  assert.match(screen.getByText(/Los datos han cambiado/).textContent, /volved a calcularla/);
 });
 
 test('muestra un error por escenario y continúa con las comparaciones restantes', async () => {

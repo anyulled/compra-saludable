@@ -7,7 +7,7 @@ export async function validatePdfFile(file: File) {
   if (!file.size || file.size > MAX_PDF_BYTES)
     throw new Error("El PDF debe tener contenido y no superar 36 MiB.");
   if (!file.name.toLowerCase().endsWith(".pdf"))
-    throw new Error("Selecciona un archivo PDF con extensión .pdf.");
+    throw new Error("Seleccionad un archivo PDF con extensión .pdf.");
   const prefix = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
   const signature = [0x25, 0x50, 0x44, 0x46, 0x2d];
   const hasPdfHeader = prefix.some((_, offset) =>

@@ -40,7 +40,7 @@ async function flushSnapshot(
   const { response, body } = await save(snapshot, expectedRevision);
   if (response.status === 409) {
     blocked.current = true;
-    setError("Otra persona guardó cambios. Descarga tus cambios o carga la versión compartida.");
+    setError("Otra persona guardó cambios. Descargad vuestros cambios o cargad la versión compartida.");
     setSafeStatus("conflict");
     return;
   }
@@ -77,7 +77,7 @@ function readLegacyWorkspace(storage: Storage, setCopy: (copy: string) => void, 
     return { legacy, old };
   } catch {
     setCopy(legacy);
-    setWarning("La copia anterior del navegador no tiene un formato reconocido; descárgala para conservarla.");
+    setWarning("La copia anterior del navegador no tiene un formato reconocido; descargadla para conservarla.");
     return { legacy, old: null as State | null };
   }
 }
@@ -186,7 +186,7 @@ async function recoverWorkspaceWrite(error: unknown, read: () => Promise<Workspa
     return true;
   }
   if (!verification.confirmed) {
-    const uncertain = new WorkspaceWriteUncertainError("No se pudo confirmar el guardado. El PDF permanece en el almacenamiento privado; recarga el espacio para comprobar si el borrador llegó a guardarse.");
+    const uncertain = new WorkspaceWriteUncertainError("No se pudo confirmar el guardado. El PDF permanece en el almacenamiento privado; recargad el espacio para comprobar si el borrador llegó a guardarse.");
     context.blocked.current = true;
     context.setError(uncertain.message);
     context.setStatus("error");
@@ -221,7 +221,7 @@ export function useWorkspace() {
     const response = await fetch("/api/workspace", { cache: "no-store" });
     if (!response.ok)
       throw Error(
-        "No se pudo acceder al espacio compartido. Comprueba la conexión e inténtalo de nuevo.",
+        "No se pudo acceder al espacio compartido. Comprobad la conexión e intentadlo de nuevo.",
       );
     return (await response.json()) as { state: State | null; revision: number };
   }, []);
@@ -326,7 +326,7 @@ export function useWorkspace() {
       }
       blocked.current = true;
       setError(
-        "La base de datos cambió mientras había cambios pendientes. Descarga tus datos antes de recargar.",
+        "La base de datos cambió mientras había cambios pendientes. Descargad vuestros datos antes de recargar.",
       );
       setStatus("conflict");
     } catch (e) {
@@ -343,7 +343,7 @@ export function useWorkspace() {
         current: current.current,
         acknowledged: acknowledged.current,
       }))
-        throw Error("Hay cambios pendientes. Espera a que se guarden antes de importar otro PDF.");
+        throw Error("Hay cambios pendientes. Esperad a que se guarden antes de importar otro PDF.");
       if (!isWorkspace(next) || !fitsWorkspaceLimit(next))
         throw Error("Los borradores superarían el límite de 3 MiB del espacio compartido.");
       const snapshot = encode(next);
@@ -355,7 +355,7 @@ export function useWorkspace() {
         const { response, body } = await save(snapshot, revision.current);
         if (response.status === 409) {
           blocked.current = true;
-          setError("Otra persona guardó cambios. Carga la versión compartida antes de importar.");
+          setError("Otra persona guardó cambios. Cargad la versión compartida antes de importar.");
           setSafeStatus("conflict");
           throw Error("El espacio compartido cambió. Se ha cancelado la importación.");
         }

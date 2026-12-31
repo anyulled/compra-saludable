@@ -1,33 +1,20 @@
 "use client";
 import { useState } from "react";
-import { formatNum } from "../lib/format.mjs";
+import { pluralEs } from "../lib/format.mjs";
 import { nutrients } from "../lib/nutrients.mjs";
-import { daySummary } from "../lib/plan-review.mjs";
-import type { State, Meal, Recipe } from "../lib/types";
+import type { Meal, PlanItem, PlanLock, Recipe, State } from "../lib/types";
+import RecipeCombobox from "./RecipeCombobox";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { Checkbox } from "./ui/checkbox";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
-type ExtraNutrient = (typeof nutrients)[number];
-type DailySummary = NonNullable<ReturnType<typeof daySummary>>;
 type WeekFilter = "week1" | "week2" | "all";
+type NutrientGoalKey = keyof NonNullable<State["profiles"][number]["nutritionGoals"]>;
 
-function ExtraNutrientLine({
-  nutrient,
-  profile,
-  summary,
-}: {
-  nutrient: ExtraNutrient;
-  profile: State["profiles"][number];
-  summary: DailySummary;
-}) {
-  const value = summary.extras[nutrient.key];
-  return (
-    <span className="extra-line" key={nutrient.key}>
-      <br />
-      {nutrient.label}: {value.known === value.total
-        ? `${formatNum(value.amount, 1)} ${nutrient.unit}`
-        : `datos de ${value.known}/${value.total} comidas`} · {nutrient.direction === "min" ? "mín." : "máx."} {profile.nutritionGoals?.[nutrient.goal as keyof NonNullable<typeof profile.nutritionGoals>]} {nutrient.unit}/día
-    </span>
-  );
-}
+const DELETED_RECIPE_LABEL = "Receta eliminada — elegid reemplazo o recalculad";
 
 function visibleDayIndexes(filter: WeekFilter) {
   if (filter === "week1") return [0, 1, 2, 3, 4, 5, 6];
@@ -41,14 +28,14 @@ function hasValidNumber(value: unknown) {
 
 function isNutrientRequired(data: State, goalKey: string) {
   return data.profiles.some(
-    (p) => p.nutritionGoals?.[goalKey as keyof NonNullable<typeof p.nutritionGoals>] != null,
+    (profile) => profile.nutritionGoals?.[goalKey as NutrientGoalKey] != null,
   );
 }
 
 function hasRequiredNutrients(data: State, recipe: Recipe) {
   if (!hasValidNumber(recipe.sodiumMg)) return false;
   return nutrients.every(
-    (n) => !isNutrientRequired(data, n.goal) || hasValidNumber(recipe[n.key as keyof Recipe]),
+    (nutrient) => !isNutrientRequired(data, nutrient.goal) || hasValidNumber(recipe[nutrient.key as keyof Recipe]),
   );
 }
 
@@ -57,47 +44,153 @@ function isApprovedForMeal(recipe: Recipe, meal: Meal) {
 }
 
 function validCandidates(data: State, meal: Meal) {
-  return data.recipes.filter((r) => isApprovedForMeal(r, meal) && hasRequiredNutrients(data, r));
+  return data.recipes.filter((recipe) => isApprovedForMeal(recipe, meal) && hasRequiredNutrients(data, recipe));
 }
 
 function excludedCandidates(data: State, meal: Meal) {
-  return data.recipes.filter((r) => isApprovedForMeal(r, meal) && !hasRequiredNutrients(data, r));
+  return data.recipes.filter((recipe) => isApprovedForMeal(recipe, meal) && !hasRequiredNutrients(data, recipe));
 }
 
-function DayNutrition({ data, day }: { data: State; day: number }) {
+function lockCheckboxLabel(lock: PlanLock | undefined, recipeId: string) {
+  if (lock && lock.recipeId !== recipeId) return "Cambio pendiente · desmarcar revierte";
+  return "Fijar receta";
+}
+
+function selectedRecipeName(data: State, activeId: string) {
+  return data.recipes.find((recipe) => recipe.id === activeId)?.name || DELETED_RECIPE_LABEL;
+}
+
+type MealRowProps = {
+  data: State;
+  day: number;
+  item: PlanItem;
+  busy: boolean;
+  updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
+};
+
+function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
+  const lock = (data.planLocks || []).find((entry) => entry.day === day && entry.meal === item.meal);
+  const candidates = validCandidates(data, item.meal);
+  const excluded = excludedCandidates(data, item.meal);
+  const activeId = lock?.recipeId || item.recipeId;
+  const pendingChange = Boolean(lock && lock.recipeId !== item.recipeId);
+  const recipeTitle = selectedRecipeName(data, activeId);
+  const hasCurrentRecipe = data.recipes.some((recipe) => recipe.id === activeId);
+
   return (
-    <div className="daily-nutrition tabular-nums" style={{ fontVariantNumeric: "tabular-nums" }}>
-      <strong>Resumen diario</strong>
-      {data.profiles.map((profile, i) => {
-        const sum = daySummary(data.plan, data.recipes, day, i);
-        const showVitD = Boolean(sum && (sum.vitaminD.knownMeals > 0 || profile.vitaminDGoalMcg !== undefined));
-        return (
-          <div key={i}>
-            <span>{profile.name}</span>
-            {sum ? (
-              <p>
-                {Math.round(sum.calories)} / {profile.calories} kcal
-                <br />P {Math.round(sum.protein)} / {profile.protein} g · C {Math.round(sum.carbs)} / {profile.carbs} g · G {Math.round(sum.fat)} / {profile.fat} g
-                {showVitD && (
-                  <>
-                    <br />
-                    Vitamina D: {formatNum(sum.vitaminD.knownMcg, 1)} µg
-                    {profile.vitaminDGoalMcg !== undefined ? ` · ref. ${profile.vitaminDGoalMcg} µg/día` : ""}
-                  </>
-                )}
-                {nutrients
-                  .filter((nutrient) => profile.nutritionGoals?.[nutrient.goal as keyof NonNullable<typeof profile.nutritionGoals>] != null)
-                  .map((nutrient) => (
-                    <ExtraNutrientLine key={nutrient.key} nutrient={nutrient} profile={profile} summary={sum} />
-                  ))}
-              </p>
-            ) : (
-              <p>Datos incompletos; vuelve a generar el menú.</p>
-            )}
-          </div>
-        );
-      })}
+    <div className="meal">
+      <div className="flex items-center justify-between gap-2">
+        <span>{item.meal}</span>
+        {pendingChange && <Badge variant="warning">Pendiente</Badge>}
+      </div>
+      <h3 className="meal-recipe-title">{recipeTitle}</h3>
+      <div className="meal-choice">
+        <RecipeCombobox
+          value={activeId}
+          recipes={candidates}
+          excludedRecipes={excluded}
+          fallbackLabel={hasCurrentRecipe ? undefined : "Elegir reemplazo"}
+          ariaLabel={`Receta para día ${day + 1}, ${item.meal}`}
+          disabled={busy}
+          onSelect={(recipeId) => updateLock(day, item.meal, recipeId)}
+        />
+      </div>
+      <label className="lock-choice cursor-pointer">
+        <Checkbox
+          disabled={busy}
+          checked={Boolean(lock)}
+          onCheckedChange={(checked) => updateLock(day, item.meal, checked === true ? item.recipeId : null)}
+        />
+        <span>{lockCheckboxLabel(lock, item.recipeId)}</span>
+      </label>
+      {pendingChange && <p>Selección pendiente de recalcular.</p>}
     </div>
+  );
+}
+
+function DiscardConfirmButton({ onDiscardPending }: { onDiscardPending: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
+        Descartar cambios
+      </Button>
+    );
+  }
+  return (
+    <span className="confirm-inline">
+      <span>¿Seguros?</span>
+      <Button
+        variant="destructiveOutline"
+        size="sm"
+        onClick={() => {
+          setConfirming(false);
+          onDiscardPending();
+        }}
+      >
+        Sí, descartar
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+        Cancelar
+      </Button>
+    </span>
+  );
+}
+
+function pendingLocks(plan: State["plan"], locks: State["planLocks"]) {
+  return (locks || []).filter((lock) => {
+    const item = plan.find((entry) => entry.day === lock.day && entry.meal === lock.meal);
+    return !item || item.recipeId !== lock.recipeId;
+  });
+}
+
+function formatDayList(days: number[]) {
+  if (days.length === 1) return `día ${days[0]}`;
+  return `días ${days.slice(0, -1).join(", ")} y ${days[days.length - 1]}`;
+}
+
+function pendingChangeSummary(plan: State["plan"], locks: State["planLocks"]) {
+  const pending = pendingLocks(plan, locks);
+  if (pending.length === 0) return "";
+  const days = [...new Set(pending.map((lock) => lock.day + 1))].sort((a, b) => a - b);
+  return `${pluralEs(pending.length, "cambio pendiente", "cambios pendientes")}: ${formatDayList(days)}. `;
+}
+
+function ReviewPendingWarning({
+  plan,
+  planLocks,
+  stale,
+  dirty,
+  busy,
+  onGenerate,
+  onDiscardPending,
+}: {
+  plan: State["plan"];
+  planLocks: State["planLocks"];
+  stale: boolean;
+  dirty: boolean;
+  busy: boolean;
+  onGenerate?: () => void;
+  onDiscardPending?: () => void;
+}) {
+  if (!dirty && !stale) return null;
+  const changesText = dirty ? pendingChangeSummary(plan, planLocks) || "Hay selecciones pendientes. " : "";
+  return (
+    <Alert variant="warning" className="mb-3 flex-wrap items-center justify-between gap-3">
+      <AlertDescription>
+        {stale ? "Los datos usados para este menú han cambiado. " : ""}
+        {changesText}
+        Recalculad el menú antes de confirmar; los resúmenes muestran el plan anterior.
+      </AlertDescription>
+      <div className="row-actions">
+        {onGenerate && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onGenerate}>
+            Recalcular menú
+          </Button>
+        )}
+        {dirty && onDiscardPending && <DiscardConfirmButton onDiscardPending={onDiscardPending} />}
+      </div>
+    </Alert>
   );
 }
 
@@ -111,124 +204,48 @@ type Props = {
   onDiscardPending?: () => void;
 };
 
-type MealRowProps = {
-  data: State;
-  day: number;
-  item: State["plan"][number];
-  busy: boolean;
-  updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
-};
-
-function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
-  const lock = (data.planLocks || []).find((l) => l.day === day && l.meal === item.meal);
-  const candidates = validCandidates(data, item.meal);
-  const excluded = excludedCandidates(data, item.meal);
-  return (
-    <div className="meal">
-      <span>{item.meal}</span>
-      <label className="meal-choice">
-        <span className="sr-only">Receta para día {day + 1}, {item.meal}</span>
-        <select disabled={busy} value={lock?.recipeId || item.recipeId} onChange={(e) => updateLock(day, item.meal, e.target.value)}>
-          <optgroup label="Listas para planificar">
-            {candidates.map((r) => (
-              <option value={r.id} key={r.id}>{r.name}</option>
-            ))}
-          </optgroup>
-          {excluded.length > 0 && (
-            <optgroup label="Requieren datos de sodio o nutrientes">
-              {excluded.map((r) => (
-                <option value={r.id} key={r.id} disabled>{r.name}</option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-      </label>
-      <label className="lock-choice">
-        <input type="checkbox" disabled={busy} checked={!!lock} onChange={(e) => updateLock(day, item.meal, e.target.checked ? item.recipeId : null)} /> Fijar receta
-      </label>
-      <p>{data.profiles.map((p, i) => `${p.name}: ${item.portions[i]} r.`).join(" · ")}</p>
-      {lock && lock.recipeId !== item.recipeId && <p>Selección pendiente de recalcular.</p>}
-    </div>
-  );
-}
-
-function DiscardConfirmButton({ onDiscardPending }: { onDiscardPending: () => void }) {
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming) {
-    return (
-      <button type="button" className="text-button" onClick={() => setConfirming(true)}>
-        Descartar cambios
-      </button>
-    );
-  }
-  return (
-    <span className="confirm-inline">
-      <span>¿Seguro?</span>
-      <button
-        type="button"
-        className="text-button danger-button"
-        onClick={() => {
-          setConfirming(false);
-          onDiscardPending();
-        }}
-      >
-        Sí, descartar
-      </button>
-      <button type="button" className="text-button" onClick={() => setConfirming(false)}>
-        Cancelar
-      </button>
-    </span>
-  );
-}
-
-function ReviewPendingWarning({ stale, dirty, busy, onGenerate, onDiscardPending }: {
-  stale: boolean;
-  dirty: boolean;
-  busy: boolean;
-  onGenerate?: () => void;
-  onDiscardPending?: () => void;
-}) {
-  if (!dirty && !stale) return null;
-  return (
-    <div className="warning" role="status">
-      <span>
-        {stale ? "Los datos usados para este menú han cambiado. " : ""}
-        {dirty ? "Hay selecciones pendientes. " : ""}Vuelve a generar el menú antes de confirmar; los resúmenes muestran el plan anterior.
-      </span>
-      <div className="row-actions">
-        {onGenerate && (
-          <button type="button" className="secondary" disabled={busy} onClick={onGenerate}>
-            Recalcular menú
-          </button>
-        )}
-        {dirty && onDiscardPending && <DiscardConfirmButton onDiscardPending={onDiscardPending} />}
-      </div>
-    </div>
-  );
-}
-
-export default function MenuReview({ data, busy, stale, dirty, updateLock, onGenerate, onDiscardPending }: Props) {
+export default function MenuReview({
+  data,
+  busy,
+  stale,
+  dirty,
+  updateLock,
+  onGenerate,
+  onDiscardPending,
+}: Props) {
   const [week, setWeek] = useState<WeekFilter>("week1");
   const days = visibleDayIndexes(week);
   return (
     <>
-      <ReviewPendingWarning stale={stale} dirty={dirty} busy={busy} onGenerate={onGenerate} onDiscardPending={onDiscardPending} />
-      <div className="week-tabs" role="group" aria-label="Filtrar días del menú">
-        <button type="button" aria-pressed={week === "week1"} className={week === "week1" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week1")}>Semana 1 (días 1–7)</button>
-        <button type="button" aria-pressed={week === "week2"} className={week === "week2" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("week2")}>Semana 2 (días 8–14)</button>
-        <button type="button" aria-pressed={week === "all"} className={week === "all" ? "filter-pill active" : "filter-pill"} onClick={() => setWeek("all")}>Los 14 días</button>
-      </div>
+      <ReviewPendingWarning
+        plan={data.plan}
+        planLocks={data.planLocks}
+        stale={stale}
+        dirty={dirty}
+        busy={busy}
+        onGenerate={onGenerate}
+        onDiscardPending={onDiscardPending}
+      />
+      <Tabs value={week} onValueChange={(next) => setWeek(next as WeekFilter)} className="mb-2">
+        <TabsList className="week-tabs" aria-label="Filtrar días del menú">
+          <TabsTrigger value="week1">Semana 1 (días 1–7)</TabsTrigger>
+          <TabsTrigger value="week2">Semana 2 (días 8–14)</TabsTrigger>
+          <TabsTrigger value="all">Los 14 días</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <p className="help">Cambiar un plato lo fija para el próximo recálculo.</p>
       <div className="plan-grid">
         {days.map((day) => (
-          <section className="day" key={day}>
-            <small>DÍA {String(day + 1).padStart(2, "0")}</small>
+          <Card className="day" key={day}>
+            <h2 className="m-0 font-sans text-[11px] font-bold tracking-[1.1px] text-accent-foreground uppercase">
+              DÍA {String(day + 1).padStart(2, "0")}
+            </h2>
             {data.plan
-              .filter((x) => x.day === day)
+              .filter((item) => item.day === day)
               .map((item) => (
                 <MealRow key={item.meal} data={data} day={day} item={item} busy={busy} updateLock={updateLock} />
               ))}
-            <DayNutrition data={data} day={day} />
-          </section>
+          </Card>
         ))}
       </div>
     </>

@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     if (typeof body.product !== "string" || body.product.length > 500)
       return NextResponse.json(
-        { error: "Introduce un identificador o enlace válido." },
+        { error: "Introducid un identificador o enlace válido." },
         { status: 400 },
       );
     return NextResponse.json(await lookup(body.product));

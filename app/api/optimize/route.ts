@@ -27,7 +27,7 @@ export async function POST(request: Request) {
         if (error) reject(error);
         else resolveResult(value!);
       };
-      const timer = setTimeout(() => finish(new Error("El cálculo ha excedido el tiempo disponible. Ajusta los objetivos o reduce las recetas y vuelve a intentarlo.")), 50_000);
+      const timer = setTimeout(() => finish(new Error("El cálculo ha excedido el tiempo disponible. Ajustad los objetivos o reducid las recetas y volved a intentarlo.")), 50_000);
       worker.once("message", (value) => finish(undefined, value));
       worker.once("error", (error) => finish(error instanceof Error ? error : new Error("Falló el cálculo del menú.")));
       worker.once("exit", (code) => finish(new Error(`El proceso de optimización terminó sin resultado (${code}).`)));

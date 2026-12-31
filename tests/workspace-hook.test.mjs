@@ -221,7 +221,7 @@ test('reintentar conserva la edición si el servidor cambió de forma diferente'
   await act(async () => { await result.current.retry(); });
   assert.equal(result.current.status, 'conflict');
   assert.equal(result.current.data.confirmed, true);
-  assert.match(result.current.error, /Descarga tus datos/);
+  assert.match(result.current.error, /Descargad vuestros datos/);
 });
 
 test('impide una importación PDF cuando el estado excede el límite o hay otro guardado', async () => {

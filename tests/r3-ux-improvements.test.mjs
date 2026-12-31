@@ -3,14 +3,10 @@ import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
 import { mockOpts } from "./helpers/mock-module.mjs";
+import { applyDomPolyfills } from "./helpers/dom-polyfills.mjs";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
-globalThis.window = dom.window;
-globalThis.document = dom.window.document;
-Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-globalThis.HTMLElement = dom.window.HTMLElement;
-globalThis.MutationObserver = dom.window.MutationObserver;
-globalThis.localStorage = dom.window.localStorage;
+applyDomPolyfills(dom);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 mock.module("next/image", mockOpts({
   default: ({ src, alt }) => React.createElement("img", { src, alt }),
@@ -193,7 +189,7 @@ test("RecipeEntryForm shows inline errors on blur and SavedRecipesList labels es
     }],
     update: () => {},
   }));
-  assert.ok(screen.getByText("Sodio estimado"));
+  assert.ok(screen.getAllByText("Sodio estimado").length > 0);
   assert.ok(screen.getByRole("option", { name: "Sin valorar" }));
 });
 
