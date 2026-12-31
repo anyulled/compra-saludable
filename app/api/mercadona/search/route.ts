@@ -32,7 +32,7 @@ function validQueries(queries: unknown): queries is string[] {
 }
 
 function invalidQueryResponse() {
-  return NextResponse.json({ error: "Introduce entre 1 y 30 ingredientes de hasta 120 caracteres." }, { status: 400 });
+  return NextResponse.json({ error: "Introducid entre 1 y 30 ingredientes de hasta 120 caracteres." }, { status: 400 });
 }
 
 async function searchQueries(supabase: any, queries: string[]) {

@@ -1,8 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { PackagePlus, Plus } from "lucide-react";
-import { formatDateEs, formatEur, formatProductSource } from "../lib/format.mjs";
+import { formatDateEs, formatEur, formatProductSource, normalizeForSearch } from "../lib/format.mjs";
 import type { Product } from "../lib/types";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
@@ -14,7 +19,17 @@ function NumberField({ label, value, onChange, step = "1" }: {
   onChange: (value: number) => void;
   step?: string;
 }) {
-  return <Field label={label}><input type="number" min="0" step={step} value={value || ""} onChange={(event) => onChange(Number(event.target.value) || 0)} /></Field>;
+  return (
+    <Field label={label}>
+      <Input
+        type="number"
+        min="0"
+        step={step}
+        value={value || ""}
+        onChange={(event) => onChange(Number(event.target.value) || 0)}
+      />
+    </Field>
+  );
 }
 
 function positiveOrZero(value: number): number | null {
@@ -32,12 +47,37 @@ function parseNonNegative(raw: string): number | null {
   return parseFiniteNonNegative(Number(raw));
 }
 
+function parseDraftNumber(raw: string, minPositive: boolean): { value: number | null; error: string } {
+  if (raw.trim() === "") return { value: null, error: "" };
+  const parsed = parseNonNegative(raw);
+  if (parsed === null || (minPositive && parsed <= 0)) {
+    return {
+      value: null,
+      error: minPositive ? "El tamaño del envase debe ser mayor que 0." : "",
+    };
+  }
+  return { value: parsed, error: "" };
+}
+
+function validateNewProduct(value: Product): string[] {
+  const errors: string[] = [];
+  if (!value.name.trim()) errors.push("Indicad un nombre para el producto.");
+  if (!Number.isFinite(value.size) || value.size <= 0) {
+    errors.push("El tamaño del envase debe ser mayor que 0.");
+  }
+  if (!Number.isFinite(value.price) || value.price <= 0) {
+    errors.push("El precio por envase debe ser mayor que 0.");
+  }
+  return errors;
+}
+
 function DraftNumberInput({
   value,
   step = "0.1",
   className,
   ariaLabel,
   fallback = 0,
+  minPositive = false,
   onCommit,
 }: {
   value: number;
@@ -45,15 +85,20 @@ function DraftNumberInput({
   className?: string;
   ariaLabel?: string;
   fallback?: number;
+  minPositive?: boolean;
   onCommit: (next: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   const [lastSynced, setLastSynced] = useState(value);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const timerRef = useRef<number | null>(null);
 
   if (value !== lastSynced) {
     setLastSynced(value);
     setDraft(String(value));
+    setError("");
+    setNotice("");
   }
 
   const clearTimer = () => {
@@ -67,8 +112,16 @@ function DraftNumberInput({
 
   const commitDraft = (raw: string, useFallback: boolean) => {
     clearTimer();
-    const parsed = parseNonNegative(raw);
-    const next = parsed ?? (useFallback ? fallback : null);
+    const result = parseDraftNumber(raw, minPositive);
+    if (useFallback && result.error) {
+      setError("");
+      setDraft(String(fallback));
+      setNotice(`Valor restaurado: ${fallback} (debe ser mayor que 0).`);
+      return;
+    }
+    setError(result.error);
+    if (result.value !== null) setNotice("");
+    const next = result.value ?? (useFallback ? fallback : null);
     if (next === null) return;
     if (useFallback) setDraft(String(next));
     if (next !== value) onCommit(next);
@@ -76,6 +129,8 @@ function DraftNumberInput({
 
   const handleChange = (raw: string) => {
     setDraft(raw);
+    setNotice("");
+    if (error && parseDraftNumber(raw, minPositive).value !== null) setError("");
     clearTimer();
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
@@ -91,17 +146,22 @@ function DraftNumberInput({
   };
 
   return (
-    <input
-      type="number"
-      min="0"
-      step={step}
-      className={className}
-      aria-label={ariaLabel}
-      value={draft}
-      onChange={(event) => handleChange(event.target.value)}
-      onBlur={() => commitDraft(draft, true)}
-      onKeyDown={handleKeyDown}
-    />
+    <>
+      <Input
+        type="number"
+        min={minPositive ? "0.01" : "0"}
+        step={step}
+        className={className}
+        aria-label={ariaLabel}
+        aria-invalid={error ? true : undefined}
+        value={draft}
+        onChange={(event) => handleChange(event.target.value)}
+        onBlur={() => commitDraft(draft, true)}
+        onKeyDown={handleKeyDown}
+      />
+      {error && <span className="field-error" role="alert">{error}</span>}
+      {notice && <span className="help" role="status">{notice}</span>}
+    </>
   );
 }
 
@@ -110,25 +170,68 @@ function ProductEntry({ value, onChange, onAdd }: {
   onChange: (value: Product) => void;
   onAdd: () => void;
 }) {
+  const [errors, setErrors] = useState<string[]>([]);
   const formattedSource = formatProductSource(value.source);
   const showSourcePreview = Boolean(formattedSource && formattedSource !== value.source.trim());
+
+  const handleChange = (next: Product) => {
+    if (errors.length > 0) setErrors(validateNewProduct(next));
+    onChange(next);
+  };
+
+  const handleAdd = () => {
+    const validationErrors = validateNewProduct(value);
+    if (validationErrors.length > 0) {
+      setErrors(validationErrors);
+      return;
+    }
+    setErrors([]);
+    onAdd();
+  };
+
   return (
-    <section className="card">
-      <h2>Añadir producto</h2>
-      <div className="form-grid three">
-        <Field label="Nombre"><input value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} placeholder="Ej. Garbanzos cocidos" /></Field>
-        <Field label="Unidad"><select value={value.unit} onChange={(e) => onChange({ ...value, unit: e.target.value })}><option>g</option><option>ml</option><option>unidades</option></select></Field>
-        <NumberField label="Tamaño del envase" value={value.size} onChange={(size) => onChange({ ...value, size })} />
-        <NumberField label="Precio por envase (€)" value={value.price} onChange={(price) => onChange({ ...value, price })} step="0.01" />
-        <NumberField label="Existencias en casa" value={value.stock} onChange={(stock) => onChange({ ...value, stock })} />
-        <Field label="Caducidad de existencias (opcional)"><input type="date" value={value.expiresOn || ""} onChange={(e) => onChange({ ...value, expiresOn: e.target.value || undefined })} /></Field>
-        <Field label="Origen del dato">
-          <input value={value.source} onChange={(e) => onChange({ ...value, source: e.target.value })} />
-          {showSourcePreview && <span className="help">{formattedSource}</span>}
-        </Field>
-      </div>
-      <button className="primary" onClick={onAdd}><Plus size={17} /> Añadir producto</button>
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Añadir producto</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="form-grid three">
+          <Field label="Nombre">
+            <Input
+              value={value.name}
+              aria-invalid={errors.length > 0 && !value.name.trim() ? true : undefined}
+              onChange={(e) => handleChange({ ...value, name: e.target.value })}
+              placeholder="Ej. Garbanzos cocidos"
+            />
+          </Field>
+          <Field label="Unidad">
+            <select value={value.unit} onChange={(e) => handleChange({ ...value, unit: e.target.value })}>
+              <option>g</option>
+              <option>ml</option>
+              <option>unidades</option>
+            </select>
+          </Field>
+          <NumberField label="Tamaño del envase" value={value.size} onChange={(size) => handleChange({ ...value, size })} />
+          <NumberField label="Precio por envase (€)" value={value.price} onChange={(price) => handleChange({ ...value, price })} step="0.01" />
+          <NumberField label="Existencias en casa" value={value.stock} onChange={(stock) => handleChange({ ...value, stock })} />
+          <Field label="Caducidad de existencias (opcional)">
+            <Input type="date" value={value.expiresOn || ""} onChange={(e) => handleChange({ ...value, expiresOn: e.target.value || undefined })} />
+          </Field>
+          <Field label="Origen del dato">
+            <Input value={value.source} onChange={(e) => handleChange({ ...value, source: e.target.value })} />
+            {showSourcePreview && <span className="help">{formattedSource}</span>}
+          </Field>
+        </div>
+        {errors.length > 0 && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{errors.join(" ")}</AlertDescription>
+          </Alert>
+        )}
+        <div>
+          <Button onClick={handleAdd}><Plus size={17} aria-hidden="true" /> Añadir producto</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -141,9 +244,14 @@ function ProductDeleteControls({ product, onDelete }: {
   if (!confirmingDelete) {
     return (
       <div className="row-actions">
-        <button type="button" className="secondary danger-button" onClick={() => setConfirmingDelete(true)}>
+        <Button
+          variant="destructiveOutline"
+          size="sm"
+          aria-label={`Eliminar producto ${product.name}`}
+          onClick={() => setConfirmingDelete(true)}
+        >
           Eliminar producto
-        </button>
+        </Button>
       </div>
     );
   }
@@ -151,19 +259,25 @@ function ProductDeleteControls({ product, onDelete }: {
     <div className="row-actions">
       <span className="confirm-inline">
         <span>¿Eliminar?</span>
-        <button
-          type="button"
-          className="secondary danger-button"
+        <Button
+          variant="destructiveOutline"
+          size="sm"
+          aria-label={`Confirmar eliminación de ${product.name}`}
           onClick={() => {
             setConfirmingDelete(false);
             onDelete(product);
           }}
         >
           Confirmar
-        </button>
-        <button type="button" className="secondary" onClick={() => setConfirmingDelete(false)}>
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Cancelar eliminación de ${product.name}`}
+          onClick={() => setConfirmingDelete(false)}
+        >
           Cancelar
-        </button>
+        </Button>
       </span>
     </div>
   );
@@ -192,12 +306,12 @@ function ProductRow({ product, update, onDelete }: {
             <strong>{product.name}</strong>
             <p>{productMeta(product)}</p>
             {product.expiresOn && (
-              <span className="expiry-badge">Cad. {formatDateEs(product.expiresOn)}</span>
+              <Badge variant="warning" className="mt-1">Cad. {formatDateEs(product.expiresOn)}</Badge>
             )}
           </div>
           <div className="row-actions">
             <label className="field" style={{ marginBottom: 0 }}>
-              <span>Existencias</span>
+              <span>Existencias ({product.unit})</span>
               <DraftNumberInput
                 value={product.stock}
                 className="inline-stock-input"
@@ -209,15 +323,14 @@ function ProductRow({ product, update, onDelete }: {
           </div>
         </div>
         <details className="product-details">
-          <summary>Editar existencias o precio</summary>
+          <summary>Editar producto o precio</summary>
           <div className="product-details-body">
             <div className="form-grid three">
-              <Field label="Nombre"><input aria-label={`Nombre de ${product.name}`} value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
-              <Field label="Tamaño del envase"><DraftNumberInput ariaLabel={`Tamaño del envase de ${product.name}`} value={product.size} fallback={product.size} onCommit={(size) => update(product.id, { size })} /></Field>
+              <Field label="Nombre"><Input aria-label={`Nombre de ${product.name}`} value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
+              <Field label="Tamaño del envase"><DraftNumberInput ariaLabel={`Tamaño del envase de ${product.name}`} value={product.size} fallback={product.size} minPositive onCommit={(size) => update(product.id, { size })} /></Field>
               <Field label="Unidad"><select aria-label={`Unidad de ${product.name}`} value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
-              <Field label={`Existencias actuales (${product.unit})`}><DraftNumberInput ariaLabel={`Existencias actuales de ${product.name} (${product.unit})`} value={product.stock} onCommit={(stock) => update(product.id, { stock })} /></Field>
               <Field label="Precio por envase (€)"><DraftNumberInput ariaLabel={`Precio por envase de ${product.name} (€)`} value={product.price} step="0.01" onCommit={(price) => update(product.id, { price })} /></Field>
-              <Field label="Caducidad de existencias"><input type="date" aria-label={`Caducidad de existencias de ${product.name}`} value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
+              <Field label="Caducidad de existencias"><Input type="date" aria-label={`Caducidad de existencias de ${product.name}`} value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
             </div>
             <ProductDeleteControls product={product} onDelete={onDelete} />
           </div>
@@ -240,9 +353,9 @@ export default function ProductsPanel({ products, product, setProduct, query, se
   onDelete?: (product: Product) => void;
 }) {
   const [filter, setFilter] = useState("");
-  const search = filter.trim().toLocaleLowerCase("es");
+  const search = normalizeForSearch(filter).trim();
   const visible = search
-    ? products.filter((item) => item.name.toLocaleLowerCase("es").includes(search))
+    ? products.filter((item) => normalizeForSearch(item.name).includes(search))
     : products;
   return (
     <>
@@ -252,47 +365,63 @@ export default function ProductsPanel({ products, product, setProduct, query, se
       <details className="disclosure-card" open={products.length === 0 || Boolean(product.name)}>
         <summary>Añadir producto o consultar en Mercadona</summary>
         <div className="disclosure-body">
-          <section className="card">
-            <h2>Consultar Mercadona</h2>
-            <p className="help">Pega el enlace de tienda.mercadona.es o el número final del producto (precios orientativos de Mercadona · CP 08191).</p>
-            <div className="lookup">
-              <input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" />
-              <button className="secondary" disabled={busy} onClick={onLookup}>{busy ? "Consultando…" : "Consultar producto"}</button>
-            </div>
-          </section>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Consultar Mercadona</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <p className="help">Pegad el enlace de tienda.mercadona.es o el número final del producto (precios orientativos de Mercadona · CP 08191).</p>
+              <form
+                className="lookup"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!query.trim()) return;
+                  onLookup();
+                }}
+              >
+                <Input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" />
+                <Button type="submit" variant="secondary" disabled={busy || !query.trim()}>{busy ? "Consultando…" : "Consultar producto"}</Button>
+              </form>
+            </CardContent>
+          </Card>
           <ProductEntry value={product} onChange={setProduct} onAdd={onAdd} />
         </div>
       </details>
       {products.length === 0 ? (
-        <div className="empty">
-          <PackagePlus size={28} />
-          <h2>Vuestra despensa está vacía.</h2>
-          <p>
-            Añadid productos manualmente o consultad precios en Mercadona arriba para empezar a calcular el coste real y aprovechar lo que ya tenéis en casa.
-          </p>
-        </div>
+        <Card className="empty">
+          <CardContent className="flex flex-col items-center gap-2 pt-6">
+            <PackagePlus size={28} aria-hidden="true" />
+            <h2>Vuestra despensa está vacía.</h2>
+            <p>
+              Añadid productos manualmente o consultad precios en Mercadona arriba para empezar a calcular el coste real y aprovechar lo que ya tenéis en casa.
+            </p>
+          </CardContent>
+        </Card>
       ) : (
-        <section className="card">
-          <div className="card-head">
-            <h2>En el catálogo ({visible.length})</h2>
-          </div>
-          <div className="filter-bar">
-            <input
-              type="search"
-              aria-label="Buscar producto"
-              placeholder="Buscar producto por nombre…"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </div>
-          <div className="list">
-            {visible.length === 0 ? (
-              <p className="help">No hay productos que coincidan con la búsqueda.</p>
-            ) : (
-              visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} onDelete={onDelete} />)
-            )}
-          </div>
-        </section>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between gap-2 pb-3">
+            <CardTitle className="text-base">En el catálogo</CardTitle>
+            <Badge variant="secondary">{visible.length}</Badge>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="filter-bar">
+              <Input
+                type="search"
+                aria-label="Buscar producto"
+                placeholder="Buscar producto por nombre…"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </div>
+            <div className="list">
+              {visible.length === 0 ? (
+                <p className="help">No hay productos que coincidan con la búsqueda.</p>
+              ) : (
+                visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} onDelete={onDelete} />)
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
     </>
   );

@@ -1,4 +1,6 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Leaf, X } from "lucide-react";
+import { Button } from "./ui/button";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import Library from "./Library";
 import MenuPlanningPanel from "./MenuPlanningPanel";
 import Profiles from "./Profiles";
@@ -34,12 +36,17 @@ type Props = {
   setTab: (tab: DashboardTab) => void;
   storageStatus: string;
   message: string;
+  noticeTone?: NoticeTone;
   setMessage: (message: string) => void;
   undoMessage?: string;
   undoSeconds?: number;
   onUndo?: () => void;
   undoLabel?: string;
   onDismissUndo?: () => void;
+  onUndoMouseEnter?: () => void;
+  onUndoMouseLeave?: () => void;
+  onUndoFocus?: () => void;
+  onUndoBlur?: () => void;
   legacyCopy: string | null;
   legacyWarning: string;
   downloadLegacy: () => void;
@@ -58,7 +65,15 @@ type Props = {
   editingRecipeId?: string | null;
   onEditRecipe?: (recipe: Recipe) => void;
   onCancelEdit?: () => void;
+  onCancelReview?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  pendingSwitchAction?: { label: string; run: () => void } | null;
+  onConfirmSwitch?: () => void;
+  onCancelSwitch?: () => void;
   onDeleteRecipe?: (recipe: Recipe) => void;
+  onRestoreUnlinked?: () => void;
+  onRestoreIngredient?: (recipe: Recipe, ingredientIndex: number) => void;
+  onRestoreMatching?: (name: string, unit: string) => void;
   importing: boolean;
   importProgress: string;
   importJobs: PdfImportJobView[];
@@ -80,6 +95,7 @@ type Props = {
   chooseIngredientProduct: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
   onChooseBatch?: (assignments: BatchProductAssignment[]) => void;
   retryIngredientSearch: (recipe: Recipe, ingredientIndex: number) => void;
+  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, queryText?: string) => void;
   ready: boolean;
   busy: boolean;
   calcStatus?: string;
@@ -94,7 +110,9 @@ type Props = {
   confirmPlan: () => void;
   total: number;
   checkShoppingItem: (id: string, checked: boolean) => void;
+  onUncheckAll?: () => void;
   approveDocument: (documentId: string) => void;
+  unapproveDocument?: (documentId: string) => void;
   resetRecipes: () => void;
 };
 
@@ -112,58 +130,146 @@ function SubviewTabs({ label, options, tab, setTab }: {
   setTab: (tab: DashboardTab) => void;
 }) {
   return (
-    <div className="subview-tabs" role="group" aria-label={label}>
-      {options.map((option) => {
-        const active = tab === option.id;
-        return (
-          <button
+    <Tabs
+      value={tab}
+      onValueChange={(value) => setTab(value as DashboardTab)}
+      className="subview-tabs"
+    >
+      <TabsList aria-label={label}>
+        {options.map((option) => (
+          <TabsTrigger
             key={option.id}
-            type="button"
-            className={active ? "subview-tab active" : "subview-tab"}
-            aria-pressed={active}
-            onClick={() => setTab(option.id)}
+            value={option.id}
           >
             {option.label}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
-function UndoToastBanner({ undoMessage, undoSeconds, onUndo, undoLabel, onDismissUndo }: Pick<Props, "undoMessage" | "undoSeconds" | "onUndo" | "undoLabel" | "onDismissUndo">) {
+function UndoToastBanner({
+  undoMessage,
+  undoSeconds,
+  onUndo,
+  undoLabel,
+  onDismissUndo,
+  onUndoMouseEnter,
+  onUndoMouseLeave,
+  onUndoFocus,
+  onUndoBlur,
+}: Pick<
+  Props,
+  | "undoMessage"
+  | "undoSeconds"
+  | "onUndo"
+  | "undoLabel"
+  | "onDismissUndo"
+  | "onUndoMouseEnter"
+  | "onUndoMouseLeave"
+  | "onUndoFocus"
+  | "onUndoBlur"
+>) {
   if (!onUndo || !undoMessage) return null;
   return (
-    <div className="undo-toast" role="status" aria-live="polite">
-      <Info size={16} />
-      <span>{undoMessage}</span>
-      {undoSeconds !== undefined && <span className="undo-countdown">{undoSeconds} s</span>}
-      <button type="button" className="text-button" onClick={onUndo}>{undoLabel || "Deshacer"}</button>
-      <button type="button" onClick={() => onDismissUndo?.()} aria-label="Cerrar aviso"><X size={16} /></button>
+    <div
+      className="undo-toast"
+      onMouseEnter={onUndoMouseEnter}
+      onMouseLeave={onUndoMouseLeave}
+      onFocus={onUndoFocus}
+      onBlur={onUndoBlur}
+    >
+      <Info size={16} aria-hidden="true" />
+      <span role="status" aria-live="polite">{undoMessage}</span>
+      {undoSeconds !== undefined && (
+        <span className="undo-countdown" aria-hidden="true">{undoSeconds} s</span>
+      )}
+      <Button variant="secondary" size="sm" className="undo-toast-action" onClick={onUndo}>
+        {undoLabel || "Deshacer"}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="undo-toast-close"
+        onClick={() => onDismissUndo?.()}
+        aria-label="Cerrar aviso"
+      >
+        <X size={16} aria-hidden="true" />
+      </Button>
     </div>
   );
 }
 
-function WorkspaceNotices({ message, setMessage, undoMessage, undoSeconds, onUndo, undoLabel, onDismissUndo, legacyCopy, legacyWarning, downloadLegacy }: Pick<Props, "message" | "setMessage" | "undoMessage" | "undoSeconds" | "onUndo" | "undoLabel" | "onDismissUndo" | "legacyCopy" | "legacyWarning" | "downloadLegacy">) {
-  const tone = inferNoticeTone(message) as NoticeTone;
+function LegacyCopyWarning({ legacyCopy, legacyWarning, downloadLegacy }: Pick<Props, "legacyCopy" | "legacyWarning" | "downloadLegacy">) {
+  if (!legacyCopy && !legacyWarning) return null;
+  const legacyText = legacyWarning || "Hay una copia anterior en este navegador distinta del espacio compartido actual. No se ha sobrescrito ni importado automáticamente; descargadla en JSON si queréis conservar un respaldo antes de ignorarla.";
+  return (
+    <div className="warning" role="alert">
+      <AlertTriangle size={18} aria-hidden="true" />
+      <span>
+        {legacyText}{" "}
+        {legacyCopy && (
+          <Button variant="link" className="text-button" onClick={downloadLegacy}>
+            Descargar copia anterior
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function WorkspaceNotices(
+  props: Pick<
+    Props,
+    | "message"
+    | "noticeTone"
+    | "setMessage"
+    | "undoMessage"
+    | "undoSeconds"
+    | "onUndo"
+    | "undoLabel"
+    | "onDismissUndo"
+    | "onUndoMouseEnter"
+    | "onUndoMouseLeave"
+    | "onUndoFocus"
+    | "onUndoBlur"
+    | "legacyCopy"
+    | "legacyWarning"
+    | "downloadLegacy"
+  >,
+) {
+  const { message, noticeTone, setMessage, legacyCopy, legacyWarning, downloadLegacy } = props;
+  const tone = noticeTone ?? (inferNoticeTone(message) as NoticeTone);
   const role = tone === "error" || tone === "warning" ? "alert" : "status";
+  const hasToast = Boolean(message || (props.onUndo && props.undoMessage));
   return (
     <>
-      {(legacyCopy || legacyWarning) && <div className="warning" role="alert"><AlertTriangle size={18} /><span>{legacyWarning || "Hay una copia anterior en este navegador distinta del espacio compartido actual. No se ha sobrescrito ni importado automáticamente."}{" "}{legacyCopy && <button type="button" className="text-button" onClick={downloadLegacy}>Descargar copia anterior</button>}</span></div>}
-      {message && (
-        <div className={`notice notice-${tone}`} role={role}>
-          <NoticeIcon tone={tone} />
-          <span>{message}</span>
-          <button type="button" onClick={() => setMessage("")} aria-label="Cerrar"><X size={16} /></button>
+      <LegacyCopyWarning legacyCopy={legacyCopy} legacyWarning={legacyWarning} downloadLegacy={downloadLegacy} />
+      {hasToast && (
+        <div className="toast-stack">
+          {message && (
+            <div className={`notice notice-${tone}`} role={role}>
+              <NoticeIcon tone={tone} />
+              <span>{message}</span>
+              <Button variant="ghost" size="icon" onClick={() => setMessage("")} aria-label="Cerrar">
+                <X size={16} aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+          <UndoToastBanner
+            undoMessage={props.undoMessage}
+            undoSeconds={props.undoSeconds}
+            onUndo={props.onUndo}
+            undoLabel={props.undoLabel}
+            onDismissUndo={props.onDismissUndo}
+            onUndoMouseEnter={props.onUndoMouseEnter}
+            onUndoMouseLeave={props.onUndoMouseLeave}
+            onUndoFocus={props.onUndoFocus}
+            onUndoBlur={props.onUndoBlur}
+          />
         </div>
       )}
-      <UndoToastBanner
-        undoMessage={undoMessage}
-        undoSeconds={undoSeconds}
-        onUndo={onUndo}
-        undoLabel={undoLabel}
-        onDismissUndo={onDismissUndo}
-      />
     </>
   );
 }
@@ -182,19 +288,19 @@ function ActiveTabView(props: Props) {
   const { data, tab } = props;
   switch (tab) {
     case "Inicio":
-      return <WellnessHome navigate={props.setTab} data={data} />;
+      return <WellnessHome navigate={props.setTab} data={data} stale={props.stale} dirty={props.dirty} />;
     case "Perfiles":
       return <Profiles profiles={data.profiles} update={props.updateProfile} />;
     case "Productos":
       return <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />;
     case "Recetas":
-      return <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onDeleteRecipe={props.onDeleteRecipe} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} onChooseBatch={props.onChooseBatch} retryIngredientSearch={props.retryIngredientSearch} resetRecipes={props.resetRecipes} />;
+      return <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onCancelReview={props.onCancelReview} onDirtyChange={props.onDirtyChange} pendingSwitchAction={props.pendingSwitchAction} onConfirmSwitch={props.onConfirmSwitch} onCancelSwitch={props.onCancelSwitch} onDeleteRecipe={props.onDeleteRecipe} onRestoreUnlinked={props.onRestoreUnlinked} onRestoreIngredient={props.onRestoreIngredient} onRestoreMatching={props.onRestoreMatching} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} onChooseBatch={props.onChooseBatch} retryIngredientSearch={props.retryIngredientSearch} onSearchQuery={props.onSearchQuery} onGoToLibrary={() => props.setTab("Biblioteca")} resetRecipes={props.resetRecipes} />;
     case "Menú":
       return <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} onNavigate={props.setTab} />;
     case "Compra":
-      return <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onGoToMenu={() => props.setTab("Menú")} />;
+      return <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onUncheckAll={props.onUncheckAll} onGoToMenu={() => props.setTab("Menú")} onGoToRecipes={() => props.setTab("Recetas")} />;
     case "Biblioteca":
-      return <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} />;
+      return <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} unapproveDocument={props.unapproveDocument} onGoToCatalog={() => props.setTab("Recetas")} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} setPageStatus={props.setPageStatus} />;
   }
 }
 
@@ -212,18 +318,23 @@ export default function DashboardWorkspaceContent(props: Props) {
     <div className="content">
       <WorkspaceNotices
         message={props.message}
+        noticeTone={props.noticeTone}
         setMessage={props.setMessage}
         undoMessage={props.undoMessage}
         undoSeconds={props.undoSeconds}
         onUndo={props.onUndo}
         undoLabel={props.undoLabel}
         onDismissUndo={props.onDismissUndo}
+        onUndoMouseEnter={props.onUndoMouseEnter}
+        onUndoMouseLeave={props.onUndoMouseLeave}
+        onUndoFocus={props.onUndoFocus}
+        onUndoBlur={props.onUndoBlur}
         legacyCopy={props.legacyCopy}
         legacyWarning={props.legacyWarning}
         downloadLegacy={props.downloadLegacy}
       />
       <ActiveTabContent {...props} />
-      <footer>HECHO CON CARIÑO PARA VUESTRA MESA <span>✳</span> &nbsp; Mercadona · CP 08191</footer>
+      <footer>HECHO CON CARIÑO PARA VUESTRA MESA <Leaf size={16} aria-hidden="true" /> &nbsp; Mercadona · CP 08191</footer>
     </div>
   );
 }

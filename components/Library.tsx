@@ -1,14 +1,27 @@
 "use client";
-import { useState } from "react";
-import { extractRecipe } from "../lib/recipe-extraction.mjs";
-import { draftStatusLabel } from "../lib/recipe-workflow.mjs";
-import { documentKey, summarizeImports, pageStatus } from "../lib/import-status.mjs";
+import { pluralEs } from "../lib/format.mjs";
+import { summarizeImports } from "../lib/import-status.mjs";
 import type { Recipe, RecipeDraft, State } from "../lib/types";
+import { DraftReviewList, RecipeImportCard, type PdfImportJobView } from "./RecipeReviewPanels";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+
+type PageStatus = NonNullable<RecipeDraft["status"]>;
 
 type Props = {
   data: State;
   review: (draft: RecipeDraft) => void;
   approveDocument: (id: string) => void;
+  unapproveDocument?: (id: string) => void;
+  onGoToCatalog?: () => void;
+  importing?: boolean;
+  importProgress?: string;
+  importJobs?: PdfImportJobView[];
+  uploadPdf?: (files: File[]) => void;
+  selectedDraft?: string | null;
+  setSelectedDraft?: (id: string | null) => void;
+  setPageStatus?: (draft: RecipeDraft, status: PageStatus) => void;
 };
 
 const labels: Record<string, string> = {
@@ -18,193 +31,185 @@ const labels: Record<string, string> = {
   approved: "Aprobado",
 };
 
-function isDraftVisible(
-  draft: RecipeDraft,
-  filter: string,
-  approvedDocuments: Record<string, boolean>,
-) {
-  const status = pageStatus(draft);
-  if (filter === "all") return true;
-  if (filter === "ready") return status === "reviewed" && approvedDocuments[documentKey(draft)] !== true;
-  return status === filter;
+type DocumentSummary = ReturnType<typeof summarizeImports>[number];
+
+function docStatusSummary(doc: DocumentSummary) {
+  const parts = [
+    labels[doc.status] || doc.status,
+    pluralEs(doc.pages.length, "página", "páginas"),
+  ];
+  if (doc.pending > 0) parts.push(pluralEs(doc.pending, "pendiente", "pendientes"));
+  if (doc.reviewing > 0) parts.push(`${doc.reviewing} en revisión`);
+  if (doc.reviewed > 0) parts.push(pluralEs(doc.reviewed, "revisada", "revisadas"));
+  if (doc.discarded > 0) parts.push(pluralEs(doc.discarded, "descartada", "descartadas"));
+  return parts.join(" · ");
 }
 
-function isRecipeVisible(recipe: Recipe, filter: string) {
-  if (filter === "all") return true;
-  return filter === (recipe.approved ? "approved" : "pending");
-}
-
-function DraftRow({ draft, review }: { draft: RecipeDraft; review: (draft: RecipeDraft) => void }) {
-  return (
-    <div className="list-row">
-      <div>
-        <strong>{extractRecipe(draft.text).title || `Página ${draft.page}`}</strong>
-        <p>{`${draft.filename} · página ${draft.page} · ${draftStatusLabel(draft)}`}</p>
-      </div>
-      <button type="button" className="secondary" onClick={() => review(draft)}>
-        Revisar
-      </button>
-    </div>
-  );
-}
-
-function RecipeStatusRow({ recipe }: { recipe: Recipe }) {
-  return (
-    <div className="list-row">
-      <div>
-        <strong>{recipe.name}</strong>
-        <p>{`${recipe.meal} · ${recipe.calories} kcal por ración`}</p>
-      </div>
-      <span className="status-pill">{recipe.approved ? "Aprobada" : "Pendiente"}</span>
-    </div>
-  );
-}
-
-function LibraryResults({
-  visibleDrafts,
-  visibleRecipes,
-  review,
+function DocumentRow({
+  doc,
+  approveDocument,
+  unapproveDocument,
 }: {
-  visibleDrafts: RecipeDraft[];
-  visibleRecipes: Recipe[];
-  review: (draft: RecipeDraft) => void;
+  doc: DocumentSummary;
+  approveDocument: (id: string) => void;
+  unapproveDocument?: (id: string) => void;
 }) {
-  if (!visibleDrafts.length && !visibleRecipes.length) {
-    return (
-      <>
-        <p className="help">No hay resultados para este filtro.</p>
-        <p className="help">Probad a cambiar el estado o limpiar el texto de búsqueda.</p>
-      </>
-    );
-  }
-  const pendingRecipes = visibleRecipes.filter((recipe) => !recipe.approved);
-  const approvedRecipes = visibleRecipes.filter((recipe) => recipe.approved);
   return (
-    <>
-      {visibleDrafts.length > 0 && (
-        <>
-          <div className="subheading">PÁGINAS Y BORRADORES</div>
-          {visibleDrafts.map((draft) => (
-            <DraftRow key={draft.id} draft={draft} review={review} />
-          ))}
-        </>
-      )}
-      {pendingRecipes.length > 0 && (
-        <>
-          <div className="subheading">RECETAS PENDIENTES</div>
-          {pendingRecipes.map((recipe) => (
-            <RecipeStatusRow key={recipe.id} recipe={recipe} />
-          ))}
-        </>
-      )}
-      {approvedRecipes.length > 0 && (
-        <>
-          <div className="subheading">RECETAS APROBADAS</div>
-          {approvedRecipes.map((recipe) => (
-            <RecipeStatusRow key={recipe.id} recipe={recipe} />
-          ))}
-        </>
-      )}
-    </>
+    <div className="list-row">
+      <div>
+        <strong>{doc.filename}</strong>
+        <p>{docStatusSummary(doc)}</p>
+      </div>
+      <div className="row-actions">
+        {doc.status === "ready" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            aria-label={`Aprobar archivo ${doc.filename}`}
+            onClick={() => approveDocument(doc.id)}
+          >
+            Aprobar archivo
+          </Button>
+        )}
+        {doc.status === "approved" && (
+          <>
+            <Badge variant="success">Aprobado</Badge>
+            {unapproveDocument && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label={`Desaprobar archivo ${doc.filename}`}
+                onClick={() => unapproveDocument(doc.id)}
+              >
+                Desaprobar archivo
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
-export default function Library({ data, review, approveDocument }: Props) {
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
+function LibraryDocumentsCard({
+  documents,
+  hasUpload,
+  approveDocument,
+  unapproveDocument,
+}: {
+  documents: DocumentSummary[];
+  hasUpload: boolean;
+  approveDocument: (id: string) => void;
+  unapproveDocument?: (id: string) => void;
+}) {
+  const emptyText = hasUpload
+    ? "Todavía no hay archivos importados. Subid un PDF arriba para seguir su revisión aquí."
+    : "Todavía no hay archivos importados. Subid un PDF desde Archivos y progreso para seguir su revisión aquí.";
+  return (
+    <Card className="mb-4">
+      <CardHeader>
+        <CardTitle className="text-lg font-normal">Recetarios importados</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="help">
+          Un archivo puede aprobarse cuando todas sus páginas estén revisadas o
+          marcadas como no receta. El estado del archivo no sustituye la
+          revisión de cada receta.
+        </p>
+        {documents.length === 0 ? (
+          <p className="help">{emptyText}</p>
+        ) : (
+          documents.map((doc) => (
+            <DocumentRow
+              key={doc.id}
+              doc={doc}
+              approveDocument={approveDocument}
+              unapproveDocument={unapproveDocument}
+            />
+          ))
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CatalogShortcutCard({
+  recipes,
+  onGoToCatalog,
+}: {
+  recipes: Recipe[];
+  onGoToCatalog?: () => void;
+}) {
+  if (!recipes.length || !onGoToCatalog) return null;
+  return (
+    <Card>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+        <p className="help m-0">
+          {`Tenéis ${pluralEs(recipes.length, "receta guardada", "recetas guardadas")} en el catálogo para buscar, filtrar o editar.`}
+        </p>
+        <Button type="button" size="sm" variant="secondary" onClick={onGoToCatalog}>
+          Ir al catálogo
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function Library({
+  data,
+  review,
+  approveDocument,
+  unapproveDocument,
+  onGoToCatalog,
+  importing = false,
+  importProgress = "",
+  importJobs = [],
+  uploadPdf,
+  selectedDraft = null,
+  setSelectedDraft,
+  setPageStatus,
+}: Props) {
   const approvedDocuments = data.approvedDocuments || {};
-  const documents = summarizeImports(data.drafts || [], approvedDocuments);
-  const search = query.trim().toLocaleLowerCase("es");
-  const match = (s: string) => s.toLocaleLowerCase("es").includes(search);
-  const visibleDrafts = (data.drafts || []).filter(
-    (d) =>
-      isDraftVisible(d, filter, approvedDocuments) &&
-      match(`${d.filename} ${extractRecipe(d.text).title} ${d.text.slice(0, 200)}`),
-  );
-  const visibleRecipes = data.recipes.filter(
-    (r) => isRecipeVisible(r, filter) && match(r.name),
-  );
+  const drafts = data.drafts || [];
+  const documents = summarizeImports(drafts, approvedDocuments);
+  const showDraftQueue = Boolean(uploadPdf) || drafts.length > 0;
   return (
     <>
       <div className="eyebrow muted">VUESTRA COLECCIÓN</div>
       <h1 className="page-title">
-        Biblioteca de <em>recetas.</em>
+        Archivos y <em>progreso.</em>
       </h1>
       <p className="intro">
-        Consulta el avance de cada PDF y filtra las recetas y páginas que quedan
-        por revisar.
+        Importad recetarios en PDF, revisad las páginas pendientes y consultad el
+        avance de cada archivo.
       </p>
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h2>Recetarios importados</h2>
-            <p className="help">
-              Un archivo puede aprobarse cuando todas sus páginas estén revisadas o
-              marcadas como no receta. El estado del archivo no sustituye la
-              revisión de cada receta.
-            </p>
-          </div>
-        </div>
-        {documents.length === 0 ? (
-          <p className="help">
-            Todavía no hay archivos importados. Subid un PDF desde Recetas para seguir su revisión aquí.
-          </p>
-        ) : (
-          documents.map((doc) => (
-            <div className="list-row" key={doc.id}>
-              <div>
-                <strong>{doc.filename}</strong>
-                <p>
-                  {labels[doc.status]} · {doc.pages.length} páginas ·{" "}
-                  {doc.pending} pendientes · {doc.reviewing} en revisión ·{" "}
-                  {doc.reviewed} revisadas · {doc.discarded} descartadas
-                </p>
-              </div>
-              {doc.status === "ready" && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => approveDocument(doc.id)}
-                >
-                  Aprobar archivo
-                </button>
-              )}
-              {doc.status === "approved" && (
-                <span className="status-pill">Aprobado</span>
-              )}
-            </div>
-          ))
-        )}
-      </section>
-      <section className="card">
-        <h2>Recetas y páginas</h2>
-        <div className="form-grid">
-          <label className="field">
-            <span>Buscar por nombre o archivo</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Estado</span>
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="all">Todos</option>
-              <option value="pending">Pendientes</option>
-              <option value="reviewing">En revisión</option>
-              <option value="ready">Revisados · pendientes de aprobar</option>
-              <option value="approved">Recetas aprobadas</option>
-              <option value="discarded">Descartadas</option>
-            </select>
-          </label>
-        </div>
-        <p className="help">
-          Las páginas pendientes son borradores: pueden contener varias recetas
-          o ninguna. Las recetas aprobadas se muestran por separado.
-        </p>
-        <LibraryResults
-          visibleDrafts={visibleDrafts}
-          visibleRecipes={visibleRecipes}
-          review={review}
+      {uploadPdf && (
+        <RecipeImportCard
+          importing={importing}
+          progress={importProgress}
+          jobs={importJobs}
+          upload={uploadPdf}
         />
-      </section>
+      )}
+      {showDraftQueue && (
+        <DraftReviewList
+          drafts={drafts}
+          recipes={data.recipes}
+          selectedDraft={selectedDraft}
+          review={review}
+          setStatus={setPageStatus ?? (() => {})}
+          setSelectedDraft={setSelectedDraft ?? (() => {})}
+        />
+      )}
+      <LibraryDocumentsCard
+        documents={documents}
+        hasUpload={Boolean(uploadPdf)}
+        approveDocument={approveDocument}
+        unapproveDocument={unapproveDocument}
+      />
+      <CatalogShortcutCard recipes={data.recipes} onGoToCatalog={onGoToCatalog} />
     </>
   );
 }

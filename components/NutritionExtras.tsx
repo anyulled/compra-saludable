@@ -1,6 +1,8 @@
 "use client";
 import { nutrients, foodGroups } from "../lib/nutrients.mjs";
 import type { Recipe } from "../lib/types";
+import { Checkbox } from "./ui/checkbox";
+import { Input } from "./ui/input";
 export default function NutritionExtras({
   recipe,
   update,
@@ -12,7 +14,7 @@ export default function NutritionExtras({
     <div className="extras">
       <div className="subheading">NUTRIENTES Y GRUPOS · POR RACIÓN</div>
       <p className="help">
-        Introduce datos revisados del total de la receta divididos por el número
+        Introducid datos revisados del total de la receta divididos por el número
         de raciones. Un valor vacío es desconocido; cero debe estar verificado.
         Los azúcares libres no son necesariamente los azúcares totales de la
         etiqueta.
@@ -23,7 +25,7 @@ export default function NutritionExtras({
           .map((n) => (
             <label className="field" key={n.key}>
               {n.label} ({n.unit})
-              <input
+              <Input
                 type="number"
                 min="0"
                 step="0.1"
@@ -45,7 +47,7 @@ export default function NutritionExtras({
       </div>
       <label className="field">
         Fuente de los nutrientes
-        <input
+        <Input
           value={recipe.nutritionExtrasSource || ""}
           onChange={(e) => update({ nutritionExtrasSource: e.target.value })}
         />
@@ -53,19 +55,18 @@ export default function NutritionExtras({
       <div className="subheading">GRUPOS PRESENTES · REVISAR MANUALMENTE</div>
       <div className="group-checkboxes">
         {foodGroups.map((g) => (
-          <label key={g.key}>
-            <input
-              type="checkbox"
+          <label key={g.key} className="cursor-pointer">
+            <Checkbox
               checked={(recipe.foodGroups || []).includes(g.key)}
-              onChange={(e) =>
+              onCheckedChange={(checked) =>
                 update({
-                  foodGroups: e.target.checked
+                  foodGroups: checked === true
                     ? [...(recipe.foodGroups || []), g.key]
                     : (recipe.foodGroups || []).filter((x) => x !== g.key),
                 })
               }
             />
-            {g.label}
+            <span>{g.label}</span>
           </label>
         ))}
       </div>

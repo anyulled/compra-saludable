@@ -1,9 +1,13 @@
 "use client";
 import { useRef, useState } from "react";
 import { runClientOptimize } from "../lib/browser-optimizer";
-import { formatEur } from "../lib/format.mjs";
+import { formatEur, formatNum, isEstimatedSodium, profileDisplayName } from "../lib/format.mjs";
 import { makeScenario, scenarios, summarizeScenario, scenarioBasis } from "../lib/scenarios.mjs";
 import type { State } from "../lib/types";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Progress } from "./ui/progress";
 
 type Row = { id: string; label: string; cost?: number; sodiumDaily?: number[]; error?: string };
 type ScenarioResult = {
@@ -47,28 +51,33 @@ function ScenarioTable({
   data,
   basis,
   baseCost,
+  running,
 }: {
   rows: Row[];
   data: State;
   basis: string;
   baseCost: number | undefined;
+  running: boolean;
 }) {
   const stale = Boolean(basis && basis !== scenarioBasis(data));
+  const hasEstimatedSodium = data.recipes.some((recipe) => isEstimatedSodium(recipe));
   return (
     <>
       {stale && (
-        <p className="warning">
-          Los datos han cambiado desde esta comparación; vuelve a calcularla.
-        </p>
+        <Alert variant="warning" className="mt-3">
+          <AlertDescription>
+            Los datos han cambiado desde esta comparación; volved a calcularla.
+          </AlertDescription>
+        </Alert>
       )}
-      <div className="scenario-table-wrap">
+      <div className="scenario-table-wrap" aria-busy={running}>
         <table className="scenario-table">
           <thead>
             <tr>
-              <th>Escenario</th>
-              <th>Compra estimada</th>
-              <th>Diferencia</th>
-              <th>Sodio medio por día</th>
+              <th scope="col">Escenario</th>
+              <th scope="col">Compra estimada</th>
+              <th scope="col">Diferencia</th>
+              <th scope="col">Sodio medio por día</th>
             </tr>
           </thead>
           <tbody>
@@ -83,7 +92,7 @@ function ScenarioTable({
                     <td>{formatScenarioDelta(row, baseCost)}</td>
                     <td>
                       {row.sodiumDaily
-                        ?.map((n, i) => `${data.profiles[i].name}: ${Math.round(n)} mg`)
+                        ?.map((amount, index) => `${profileDisplayName(data.profiles[index], index)}: ${formatNum(Math.round(amount), 0)} mg`)
                         .join(" · ")}
                     </td>
                   </>
@@ -96,6 +105,11 @@ function ScenarioTable({
       <p className="help">
         El sodio es un promedio de los 14 días, no un máximo diario. El precio simulado no representa una oferta real.
       </p>
+      {hasEstimatedSodium && (
+        <p className="help">
+          El sodio medio incluye recetas con sodio estimado.
+        </p>
+      )}
     </>
   );
 }
@@ -121,7 +135,13 @@ async function runSingleScenario(
   }
 }
 
-export default function ScenarioCompare({ data }: { data: State }) {
+export default function ScenarioCompare({
+  data,
+  canGenerate = true,
+}: {
+  data: State;
+  canGenerate?: boolean;
+}) {
   const controllerRef = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
@@ -129,9 +149,11 @@ export default function ScenarioCompare({ data }: { data: State }) {
   const [progress, setProgress] = useState("");
   const [notice, setNotice] = useState("");
   const baseCost = rows.find((row) => isBaseScenario(row.id))?.cost;
+
   const cancel = () => {
     controllerRef.current?.abort();
   };
+
   const run = async () => {
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -160,25 +182,46 @@ export default function ScenarioCompare({ data }: { data: State }) {
       setRunning(false);
     }
   };
+
   return (
-    <section className="card scenario-panel">
-      <h2>Comparar escenarios</h2>
-      <p className="help">
-        Simula una compra sin despensa y otra con precios un 10 % mayores. Cada escenario recalcula el menú completo con los límites y recetas fijadas actuales. Los resultados no modifican vuestro menú ni la lista.
-      </p>
-      <div className="toolbar-actions">
-        <button type="button" className="secondary" disabled={running} onClick={() => void run()}>
-          {running ? "Calculando…" : "Comparar escenarios"}
-        </button>
-        {running && (
-          <button type="button" className="secondary" onClick={cancel}>
-            Cancelar
-          </button>
-        )}
-      </div>
-      {running && <p role="status" className="help">{progress}</p>}
-      {!running && notice && <p role="status" className="help">{notice}</p>}
-      {rows.length > 0 && <ScenarioTable rows={rows} data={data} basis={basis} baseCost={baseCost} />}
-    </section>
+    <Card className="scenario-panel">
+      <section aria-busy={running}>
+        <CardHeader>
+          <CardTitle className="text-lg">Comparar escenarios</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="help">
+            Simula una compra sin despensa y otra con precios un 10 % mayores. Cada escenario recalcula el menú completo con los límites y recetas fijadas actuales. Los resultados no modifican vuestro menú ni la lista.
+          </p>
+          {!canGenerate && (
+            <Alert variant="default" className="mb-3">
+              <AlertDescription>
+                Completad los objetivos de ambos perfiles antes de comparar escenarios.
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="toolbar-actions">
+            <Button variant="secondary" disabled={running || !canGenerate} onClick={() => void run()}>
+              {running ? "Calculando…" : "Comparar escenarios"}
+            </Button>
+            {running && (
+              <Button variant="secondary" onClick={cancel}>
+                Cancelar
+              </Button>
+            )}
+          </div>
+          {running && (
+            <div className="mt-3 flex flex-col gap-2">
+              <p role="status" className="help m-0">{progress}</p>
+              <Progress indeterminate aria-label="Calculando escenarios" />
+            </div>
+          )}
+          {!running && notice && <p role="status" className="help">{notice}</p>}
+          {rows.length > 0 && (
+            <ScenarioTable rows={rows} data={data} basis={basis} baseCost={baseCost} running={running} />
+          )}
+        </CardContent>
+      </section>
+    </Card>
   );
 }

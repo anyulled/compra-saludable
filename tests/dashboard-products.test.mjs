@@ -3,14 +3,10 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
 import { mockOpts } from './helpers/mock-module.mjs';
+import { applyDomPolyfills } from './helpers/dom-polyfills.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost' });
-globalThis.window = dom.window;
-globalThis.document = dom.window.document;
-Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
-globalThis.HTMLElement = dom.window.HTMLElement;
-globalThis.MutationObserver = dom.window.MutationObserver;
-globalThis.localStorage = dom.window.localStorage;
+applyDomPolyfills(dom);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 mock.module('next/image', mockOpts({
   default: ({ src, alt }) => React.createElement('img', { src, alt }),
@@ -41,6 +37,12 @@ function mockWorkspace(lookup) {
   return () => stored;
 }
 
+function clickTab(name) {
+  const tab = screen.getByRole('tab', { name });
+  fireEvent.mouseDown(tab, { button: 0, ctrlKey: false });
+  fireEvent.click(tab);
+}
+
 test('consulta un producto, usa su formato y conserva cambios de despensa', async () => {
   const getStored = mockWorkspace(async body => {
     assert.equal(body.product, '12345');
@@ -49,7 +51,7 @@ test('consulta un producto, usa su formato y conserva cambios de despensa', asyn
   render(React.createElement(Dashboard, { email: 'test@example.test', householdId: '00000000-0000-4000-8000-000000000001' }));
   await screen.findByText(/Vuestra mesa,/);
   fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
+  clickTab('Productos y despensa');
   fireEvent.change(screen.getByLabelText('Identificador o enlace de Mercadona'), { target: { value: '12345' } });
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto' }));
   await waitFor(() => assert.equal(screen.getByLabelText('Nombre').value, 'Garbanzos cocidos'));
@@ -59,9 +61,11 @@ test('consulta un producto, usa su formato y conserva cambios de despensa', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Añadir producto' }));
   await waitFor(() => assert.equal(getStored().products.length, 1), { timeout: 3000 });
   const row = screen.getByText('Garbanzos cocidos').closest('.list-row');
-  fireEvent.change(within(row).getByLabelText('Existencias actuales (g)'), { target: { value: '200' } });
-  fireEvent.change(within(row).getByLabelText('Precio por envase (€)'), { target: { value: '1.3' } });
-  fireEvent.change(within(row).getByLabelText('Caducidad de existencias'), { target: { value: '2026-11-20' } });
+  fireEvent.change(within(row).getByLabelText('Existencias de Garbanzos cocidos (g)'), { target: { value: '200' } });
+  fireEvent.blur(within(row).getByLabelText('Existencias de Garbanzos cocidos (g)'));
+  fireEvent.change(within(row).getByLabelText('Precio por envase de Garbanzos cocidos (€)'), { target: { value: '1.3' } });
+  fireEvent.blur(within(row).getByLabelText('Precio por envase de Garbanzos cocidos (€)'));
+  fireEvent.change(within(row).getByLabelText('Caducidad de existencias de Garbanzos cocidos'), { target: { value: '2026-11-20' } });
   await waitFor(() => assert.equal(getStored().products[0].stock, 200), { timeout: 3000 });
   assert.equal(getStored().products[0].price, 1.3);
   assert.equal(getStored().products[0].expiresOn, '2026-11-20');
@@ -77,7 +81,7 @@ test('un precio ausente o un fallo de Mercadona aparecen en pantalla', async () 
   render(React.createElement(Dashboard, { email: 'test@example.test', householdId: '00000000-0000-4000-8000-000000000001' }));
   await screen.findByText(/Vuestra mesa,/);
   fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
+  clickTab('Productos y despensa');
   fireEvent.change(screen.getByLabelText('Identificador o enlace de Mercadona'), { target: { value: '12345' } });
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto' }));
   assert.ok(await screen.findByText(/Mercadona no devolvió un precio válido/));
@@ -110,12 +114,12 @@ test('no sustituye el menú si cambian los productos durante la optimización', 
   fireEvent.click(screen.getByRole('button', { name: 'Generar menú' }));
   await waitFor(() => assert.equal(typeof finishOptimize, 'function'));
   fireEvent.click(screen.getAllByRole('button', { name: 'Ajustes' })[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Productos y despensa' }));
-  const stockInput = screen.getByLabelText('Existencias actuales (g)');
+  clickTab('Productos y despensa');
+  const stockInput = screen.getByLabelText('Existencias de Avena (g)');
   fireEvent.change(stockInput, { target: { value: '150' } });
   fireEvent.blur(stockInput);
   finishOptimize(new Response(JSON.stringify({ plan: [], shopping: [], leftovers: [] }), { status: 200 }));
-  assert.ok(await screen.findByText('Los datos cambiaron durante el cálculo. Vuelve a generar el menú.'));
+  assert.ok(await screen.findByText('Los datos cambiaron durante el cálculo. Volved a generar el menú.'));
   await waitFor(() => assert.equal(stored.products[0].stock, 150), { timeout: 3000 });
   assert.deepEqual(stored.plan, []);
 });

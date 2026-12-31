@@ -1,3 +1,5 @@
+"use client";
+import { useRef } from "react";
 import {
   CalendarDays,
   ChefHat,
@@ -8,6 +10,17 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import { Progress } from "./ui/progress";
 import {
   humanizeCalcStatus,
   primaryNavForTab,
@@ -41,10 +54,10 @@ function NavButtons({ items, activeNav, onTabChange }: {
             <Icon size={18} aria-hidden="true" />
             <span>{item.label}</span>
             {item.count !== undefined && item.count > 0 && (
-              <span className="nav-count">
+              <Badge variant={active ? "default" : "secondary"} className="nav-count">
                 {item.count}
                 {item.countSuffix && <span className="sr-only"> {item.countSuffix}</span>}
-              </span>
+              </Badge>
             )}
           </button>
         );
@@ -60,21 +73,23 @@ function CalcBanner({ calcStatus, calcSeconds, onCancelCalc }: {
 }) {
   const seconds = calcSeconds ?? 0;
   return (
-    <div className="calc-banner" role="status" aria-live="polite">
+    <div className="calc-banner">
       <div className="calc-banner-row">
-        <span>{humanizeCalcStatus(calcStatus)} · {seconds} s</span>
-        <button type="button" className="secondary" onClick={() => onCancelCalc?.()}>
+        <span>
+          <span role="status" aria-live="polite">{humanizeCalcStatus(calcStatus)}</span>
+          <span aria-hidden="true"> · {seconds} s</span>
+        </span>
+        <Button variant="secondary" size="sm" onClick={() => onCancelCalc?.()}>
           Cancelar
-        </button>
+        </Button>
       </div>
-      <div className="calc-progress calc-progress-indeterminate" role="progressbar" aria-label="Cálculo en curso">
-        <span />
-      </div>
+      <Progress indeterminate aria-label="Progreso del cálculo" />
     </div>
   );
 }
 
-function blockingOverlayLabel(persistingUpload: boolean, importProgress: string) {
+function blockingOverlayLabel(persistingUpload: boolean, importProgress: string, blockingLabel?: string) {
+  if (blockingLabel) return blockingLabel;
   if (persistingUpload) return "Guardando el borrador compartido…";
   return importProgress || "Procesando…";
 }
@@ -85,6 +100,8 @@ function LayoutTopbar({ tab, email, isSaving, downloadCurrent }: {
   isSaving: boolean;
   downloadCurrent: () => void;
 }) {
+  const signOutFormRef = useRef<HTMLFormElement | null>(null);
+  const avatarInitial = email.slice(0, 1).toUpperCase() || "M";
   return (
     <header className="topbar">
       <div className="mobile-brand">
@@ -93,21 +110,37 @@ function LayoutTopbar({ tab, email, isSaving, downloadCurrent }: {
       </div>
       <span className="topbar-breadcrumb">VUESTRO ESPACIO <span className="slash">/</span> {tab.toUpperCase()}</span>
       <div className="topbar-actions">
-        <span className={`save-pill${isSaving ? " saving" : ""}`} role="status" aria-live="polite">
+        <Badge
+          variant={isSaving ? "warning" : "success"}
+          className={`save-pill${isSaving ? " saving" : ""}`}
+        >
           {isSaving ? "Guardando…" : "Guardado"}
-        </span>
-        <button type="button" className="text-button topbar-secondary" onClick={downloadCurrent}>Descargar copia</button>
+        </Badge>
         <span className="location topbar-secondary" title="Precios orientativos de la tienda Mercadona 08191">Mercadona · CP 08191</span>
-        <details className="account-menu">
-          <summary className="avatar" title={email} aria-label={email || "Cuenta"}>
-            {email.slice(0, 1).toUpperCase() || "M"}
-          </summary>
-          <div className="account-menu-panel">
-            <span className="account-menu-email">{email || "Cuenta"}</span>
-            <button type="button" className="text-button" onClick={downloadCurrent}>Descargar copia</button>
-          </div>
-        </details>
-        <form action="/auth/signout" method="post" className="signout-form"><button className="text-button" type="submit">Cerrar sesión</button></form>
+        <form ref={signOutFormRef} action="/auth/signout" method="post" className="hidden" aria-hidden="true" />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="avatar"
+              title={email}
+              aria-label={email ? `Menú de cuenta (${email})` : "Menú de cuenta"}
+            >
+              {avatarInitial}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>{email || "Cuenta"}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={downloadCurrent}>
+              Descargar copia (JSON)
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => signOutFormRef.current?.requestSubmit()}>
+              Cerrar sesión
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );
@@ -136,11 +169,13 @@ function LayoutBanners({ tab, calcBusy, calcStatus, calcSeconds, onCancelCalc, i
 }
 
 function buildNavItems(data: State): NavItem[] {
+  const pendingCount = uncheckedShoppingCount(data.shopping);
+  const recipeCount = data.recipes.length;
   return [
     { id: "Inicio", target: "Inicio", label: "Inicio", icon: Home },
     { id: "Menú", target: "Menú", label: "Menú", icon: CalendarDays },
-    { id: "Compra", target: "Compra", label: "Compra", icon: ShoppingBasket, count: uncheckedShoppingCount(data.shopping), countSuffix: "pendientes" },
-    { id: "Recetas", target: "Recetas", label: "Recetas", icon: ChefHat, count: data.recipes.length },
+    { id: "Compra", target: "Compra", label: "Compra", icon: ShoppingBasket, count: pendingCount, countSuffix: pendingCount === 1 ? "pendiente" : "pendientes" },
+    { id: "Recetas", target: "Recetas", label: "Recetas", icon: ChefHat, count: recipeCount, countSuffix: recipeCount === 1 ? "receta" : "recetas" },
     { id: "Ajustes", target: "Perfiles", label: "Ajustes", icon: SlidersHorizontal },
   ];
 }
@@ -156,6 +191,7 @@ export default function DashboardLayout({
   persistingUpload,
   importProgress,
   blocking,
+  blockingLabel,
   storageStatus,
   calcBusy,
   calcStatus,
@@ -172,6 +208,7 @@ export default function DashboardLayout({
   persistingUpload: boolean;
   importProgress: string;
   blocking?: boolean;
+  blockingLabel?: string;
   storageStatus?: string;
   calcBusy?: boolean;
   calcStatus?: string;
@@ -190,7 +227,7 @@ export default function DashboardLayout({
             <NavButtons items={navItems} activeNav={activeNav} onTabChange={onTabChange} />
           </nav>
           <div className="side-note"><span className="side-spark"><Sparkles size={17} /></span><strong>Un poco de planificación,</strong><p>mucho más tiempo para disfrutar.</p></div>
-          <div className="side-bottom">HECHO PARA VUESTRA MESA <span>♥</span></div>
+          <div className="side-bottom">HECHO PARA VUESTRA MESA <Leaf size={16} aria-hidden="true" /></div>
         </aside>
         <main className="main">
           <LayoutTopbar tab={tab} email={email} isSaving={storageStatus === "saving"} downloadCurrent={downloadCurrent} />
@@ -212,7 +249,7 @@ export default function DashboardLayout({
       </div>
       {isBlocking && (
         <div className="workspace-save-overlay" role="status">
-          {blockingOverlayLabel(persistingUpload, importProgress)}
+          {blockingOverlayLabel(persistingUpload, importProgress, blockingLabel)}
         </div>
       )}
     </>
