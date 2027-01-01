@@ -164,7 +164,7 @@ test("IngredientProductResolver shows excluded count and SavedRecipesList confir
     update: (id, patch) => updates.push([id, patch]),
   }));
   fireEvent.click(screen.getByRole("button", { name: "Confirmar sodio de Crema" }));
-  assert.deepEqual(updates[0], ["r1", { nutritionExtrasSource: "Confirmado manualmente" }]);
+  assert.deepEqual(updates[0], ["r1", { sodiumEstimated: false, nutritionExtrasSource: "Confirmado manualmente" }]);
 });
 
 test("MenuReview shows deleted recipe option without daily summary or portions, and ScenarioCompare notes estimated sodium", async () => {

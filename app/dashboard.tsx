@@ -109,7 +109,7 @@ async function resolveBatchIngredientsMercadona(
 const id = () => crypto.randomUUID().replaceAll("-", "");
 
 type NoticeTone = "error" | "warning" | "success" | "info";
-type NoticeState = { text: string; tone?: NoticeTone };
+type NoticeState = { text: string; tone?: NoticeTone; sticky?: boolean };
 type PendingSwitchAction = { label: string; run: () => void } | null;
 
 function collectProductLinks(state: State, productId: string): Array<{ recipeId: string; ingredientIndex: number }> {
@@ -180,6 +180,100 @@ function formatIngredientSearchMessage(ingredientName: string | undefined, searc
   return `No se encontraron coincidencias para ${searchTerm}.`;
 }
 
+function matchingIngredientKey(name: string | undefined, unit: string | undefined) {
+  return `${String(name || "").trim().toLocaleLowerCase("es")}|${unit || "g"}`;
+}
+
+function countMatchingUnresolvedRecipes(recipes: Recipe[], targetKey: string) {
+  let count = 0;
+  for (const savedRecipe of recipes) {
+    const hasMatch = savedRecipe.ingredients.some(
+      (entry) =>
+        !entry.productId &&
+        !entry.ignoredForMercadona &&
+        matchingIngredientKey(entry.name, entry.unit) === targetKey,
+    );
+    if (hasMatch) count += 1;
+  }
+  return count;
+}
+
+function formatLinkedProductMessage(productName: string, recipeName: string, affectedCount: number) {
+  if (affectedCount > 1) {
+    return `Producto ${productName} asociado en ${pluralEs(affectedCount, "receta", "recetas")}.`;
+  }
+  return `Producto ${productName} asociado a ${recipeName}.`;
+}
+
+function formatUnlinkedIngredientMessage(ingredientName: string, affectedCount: number) {
+  if (affectedCount > 1) {
+    return `El ingrediente “${ingredientName}” queda sin asociar en ${pluralEs(affectedCount, "receta", "recetas")}.`;
+  }
+  return `El ingrediente “${ingredientName}” queda sin asociar.`;
+}
+
+function appendNextPendingDraftNote(message: string, nextDraft: RecipeDraft | undefined) {
+  if (!nextDraft) return message;
+  return `${message} Siguiente página pendiente: ${nextDraft.filename}, pág. ${nextDraft.page}.`;
+}
+
+function savedRecipeNoticeTone(missingSodium: boolean, unresolvedCount: number): NoticeTone {
+  return missingSodium || unresolvedCount > 0 ? "warning" : "success";
+}
+
+function emptySodiumFallbackMessage(savedMessage: string, missingSodium: boolean) {
+  return missingSodium ? `${savedMessage} Falta sodio: no entrará en el menú hasta indicarlo.` : savedMessage;
+}
+
+function applyOptionsToMatchingIngredients(
+  recipes: Recipe[],
+  targetKey: string,
+  productOptions: IngredientProductOption[],
+) {
+  return recipes.map((savedRecipe) => ({
+    ...savedRecipe,
+    ingredients: savedRecipe.ingredients.map((entry) =>
+      !entry.productId &&
+      !entry.ignoredForMercadona &&
+      matchingIngredientKey(entry.name, entry.unit) === targetKey
+        ? { ...entry, productOptions }
+        : entry,
+    ),
+  }));
+}
+
+function restoreIngredientKey(recipes: Recipe[], prevRecipes: Recipe[], targetKey: string) {
+  const prevMap = new Map(prevRecipes.map((entry) => [entry.id, entry]));
+  return recipes.map((entry) => {
+    const old = prevMap.get(entry.id);
+    if (!old) return entry;
+    return {
+      ...entry,
+      ingredients: entry.ingredients.map((ing, idx) =>
+        matchingIngredientKey(ing.name, ing.unit) === targetKey && old.ingredients[idx]
+          ? old.ingredients[idx]
+          : ing,
+      ),
+    };
+  });
+}
+
+function rollbackBatchProducts(
+  current: State,
+  prevRecipes: Recipe[],
+  addedProductIds: Set<string>,
+): State {
+  const prevRecipeMap = new Map(prevRecipes.map((entry) => [entry.id, entry]));
+  const recipes = current.recipes.map((entry) => prevRecipeMap.get(entry.id) ?? entry);
+  const stillReferenced = new Set(
+    recipes.flatMap((entry) => entry.ingredients.map((ing) => ing.productId).filter(Boolean)),
+  );
+  const products = current.products.filter(
+    (entry) => !addedProductIds.has(entry.id) || stillReferenced.has(entry.id),
+  );
+  return { ...current, recipes, products };
+}
+
 function resolveIngredientSearchTerm(ingredient: Recipe["ingredients"][number] | undefined, queryText?: string) {
   return (queryText ?? ingredient?.name ?? "").trim();
 }
@@ -238,7 +332,8 @@ function finalizePdfBatchNotice({
     "Recetarios listos para revisar",
     `${pluralEs(savedCount, "PDF procesado", "PDF procesados")}; ${pluralEs(totalApproved, "receta lista", "recetas listas")}.${failureSuffix}`,
   );
-  const message = !notified && !notificationsEnabled
+  const canPromptNotifications = typeof Notification !== "undefined" && Notification.permission === "default";
+  const message = !notified && !notificationsEnabled && canPromptNotifications
     ? `${summary} Activad las notificaciones del navegador para recibir avisos de próximos lotes.`
     : summary;
   return { message, tone };
@@ -363,10 +458,17 @@ export default function Dashboard({
   const [calcSeconds, setCalcSeconds] = useState(0);
   const calcControllerRef = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState<NoticeState>({ text: "" });
+  const [noticePaused, setNoticePaused] = useState(false);
   const message = notice.text;
   const noticeTone = notice.tone;
-  const setMessage = (text: string) => setNotice({ text, tone: undefined });
-  const notify = (text: string, tone?: NoticeTone) => setNotice({ text, tone });
+  const setMessage = (text: string) => {
+    setNoticePaused(false);
+    setNotice({ text, tone: undefined, sticky: false });
+  };
+  const notify = (text: string, tone?: NoticeTone, sticky = false) => {
+    setNoticePaused(false);
+    setNotice({ text, tone, sticky });
+  };
   const [undoAction, setUndoAction] = useState<{ label: string; message: string; run: () => void } | null>(null);
   const [undoSeconds, setUndoSeconds] = useState(0);
   const [undoPaused, setUndoPaused] = useState(false);
@@ -380,20 +482,38 @@ export default function Dashboard({
     setUndoSeconds(0);
     setUndoPaused(false);
   };
+  const isFirstTabSyncRef = useRef(true);
+  const fromPopStateRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onPopState = () => {
+      fromPopStateRef.current = true;
+      setTab(readInitialTab());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     if (tab === "Inicio") url.searchParams.delete("tab");
     else url.searchParams.set("tab", tab);
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    const nextUrl = url.pathname + url.search + url.hash;
+    if (isFirstTabSyncRef.current || fromPopStateRef.current) {
+      isFirstTabSyncRef.current = false;
+      fromPopStateRef.current = false;
+      window.history.replaceState(null, "", nextUrl);
+      return;
+    }
+    window.history.pushState(null, "", nextUrl);
   }, [tab]);
   useEffect(() => {
-    if (!message) return undefined;
+    if (!message || noticePaused || notice.sticky) return undefined;
     const tone = noticeTone ?? inferNoticeTone(message);
     if (tone === "error" || tone === "warning") return undefined;
     const timer = window.setTimeout(() => setMessage(""), 5000);
     return () => window.clearTimeout(timer);
-  }, [message, noticeTone]);
+  }, [message, noticeTone, noticePaused, notice.sticky]);
   useEffect(() => {
     if (!undoAction || undoPaused) return undefined;
     if (undoSeconds <= 0) {
@@ -415,6 +535,7 @@ export default function Dashboard({
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [recipeEditorDirty, setRecipeEditorDirty] = useState(false);
+  const [recipeResetToken, setRecipeResetToken] = useState(0);
   useEffect(() => {
     if (!recipeEditorDirty) return undefined;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -432,6 +553,11 @@ export default function Dashboard({
   const [importProgress, setImportProgress] = useState("");
   const [importJobs, setImportJobs] = useState<PdfImportJobView[]>([]);
   const [selectedDraft, setSelectedDraft] = useState<string | null>(null);
+  const [draftReviewOrigin, setDraftReviewOrigin] = useState<{
+    draftId: string;
+    previousStatus: NonNullable<RecipeDraft["status"]>;
+    fromLibrary: boolean;
+  } | null>(null);
   const [preview, setPreview] = useState<{
     filename: string;
     url: string;
@@ -440,6 +566,7 @@ export default function Dashboard({
   const [openingDocument, setOpeningDocument] = useState<string | null>(null);
   const [mercadonaInput, setMercadonaInput] = useState("");
   const [mercadonaBusy, setMercadonaBusy] = useState(false);
+  const [mercadonaError, setMercadonaError] = useState("");
   const [product, setProduct] = useState<Product>({
     id: "",
     name: "",
@@ -475,6 +602,7 @@ export default function Dashboard({
     }));
   const lookupMercadona = async () => {
     setMercadonaBusy(true);
+    setMercadonaError("");
     setMessage("");
     try {
       const response = await fetch("/api/mercadona", {
@@ -495,10 +623,8 @@ export default function Dashboard({
       });
       setMessage(mercadonaResultMessage(result));
     } catch (e) {
-      notify(
-        e instanceof Error ? e.message : "No se pudo consultar Mercadona.",
-        "error",
-      );
+      const errorText = e instanceof Error ? e.message : "No se pudo consultar Mercadona.";
+      setMercadonaError(errorText);
     } finally {
       setMercadonaBusy(false);
     }
@@ -542,7 +668,7 @@ export default function Dashboard({
     try {
       setImportProgress(`Procesando hasta dos archivos a la vez · ${files.length} en cola.`);
       const results = await runWithConcurrency(files, 2, async (file: File, index: number) => {
-        updateJob(index, { status: "processing", progress: "Iniciando PDF y OCR…" });
+        updateJob(index, { status: "processing", progress: "Iniciando PDF y lectura automática…" });
         try {
           const rawDrafts = await importPdf(file, (progress) => updateJob(index, { status: "processing", progress }));
           const batchResult = processImportedDraftBatch({
@@ -571,9 +697,9 @@ export default function Dashboard({
       const batchFailure = await persistSuccessfulPdfBatch({ successful, files, updateJob, setImportProgress, setPersistingUpload, storage, getLatestWorkspace: () => dataRef.current, persist: persistWorkspace });
       const failures = pdfFailureMessages(results, files, batchFailure);
       const savedCount = batchFailure ? 0 : successful.length;
-      const allAutoApproved = successful.flatMap((s) => s.autoApprovedRecipes || []);
-      const totalApproved = successful.reduce((sum, s) => sum + (s.approvedCount || 0), 0);
-      const totalPending = successful.reduce((sum, s) => sum + (s.pendingCount || 0), 0);
+      const allAutoApproved = batchFailure ? [] : successful.flatMap((s) => s.autoApprovedRecipes || []);
+      const totalApproved = batchFailure ? 0 : successful.reduce((sum, s) => sum + (s.approvedCount || 0), 0);
+      const totalPending = batchFailure ? 0 : successful.reduce((sum, s) => sum + (s.pendingCount || 0), 0);
 
       const { failedCount: searchFailuresCount } = await resolveBatchIngredientsMercadona(
         allAutoApproved,
@@ -666,8 +792,17 @@ export default function Dashboard({
     }
   };
   const applyReviewDraft = (draft: RecipeDraft) => {
+    if (selectedDraft && selectedDraft !== draft.id) {
+      revertUntouchedDraftIfPending(selectedDraft);
+    }
+    const previousStatus = pageStatus(draft);
+    setDraftReviewOrigin({
+      draftId: draft.id,
+      previousStatus,
+      fromLibrary: tab === "Biblioteca",
+    });
     setEditingRecipeId(null);
-    if (pageStatus(draft) === "pending") {
+    if (previousStatus === "pending") {
       setPageStatus(draft, "reviewing");
     }
     setTab("Recetas");
@@ -679,6 +814,8 @@ export default function Dashboard({
     focusRecipeEditor();
   };
   const applyStartEditRecipe = (saved: Recipe) => {
+    revertUntouchedDraftIfPending(selectedDraft);
+    setDraftReviewOrigin(null);
     setSelectedDraft(null);
     setReviewConfirmed(false);
     setRecipeEditorDirty(false);
@@ -694,7 +831,6 @@ export default function Dashboard({
   const guardRecipeSwitch = (label: string, run: () => void) => {
     if (recipeEditorDirty) {
       setPendingSwitchAction({ label, run });
-      setTab("Recetas");
       return;
     }
     run();
@@ -718,9 +854,20 @@ export default function Dashboard({
   const cancelEditRecipe = () => {
     setEditingRecipeId(null);
     setRecipeEditorDirty(false);
+    setRecipeResetToken((n) => n + 1);
     setRecipe(emptyRecipeState());
   };
-  const cancelDraftReview = () => {
+  const revertUntouchedDraftIfPending = (draftId: string | null) => {
+    if (!draftId || !draftReviewOrigin || draftReviewOrigin.draftId !== draftId) return;
+    if (draftReviewOrigin.previousStatus !== "pending") return;
+    const targetDraft = (dataRef.current.drafts || []).find((d) => d.id === draftId);
+    if (targetDraft && pageStatus(targetDraft) === "reviewing") {
+      setPageStatus(targetDraft, "pending");
+    }
+  };
+  const resetDraftReview = (navigateToLibrary: boolean) => {
+    revertUntouchedDraftIfPending(selectedDraft);
+    setDraftReviewOrigin(null);
     if (preview) {
       URL.revokeObjectURL(preview.url);
       setPreview(null);
@@ -728,8 +875,13 @@ export default function Dashboard({
     setSelectedDraft(null);
     setReviewConfirmed(false);
     setRecipeEditorDirty(false);
+    setRecipeResetToken((n) => n + 1);
     setRecipe(emptyRecipeState());
+    if (navigateToLibrary) setTab("Biblioteca");
   };
+  const cancelDraftReview = () => resetDraftReview(Boolean(draftReviewOrigin?.fromLibrary));
+  const returnToLibraryFromReview = () =>
+    guardRecipeSwitch("volver a Archivos y progreso", () => resetDraftReview(true));
   const deleteRecipe = (saved: Recipe) => {
     if (resettingRecipes) return;
     const currentRecipe = dataRef.current.recipes.find((item) => item.id === saved.id) || saved;
@@ -782,10 +934,19 @@ export default function Dashboard({
     setData((state) => restoreMatchingIngredient(state, name, unit));
     notify(matchingRestoredNotice(name), "info");
   };
-  const syncRecipeIngredients = async (targetRecipe: Recipe, savedMessage: string, sourceWasSelected: boolean) => {
+  const syncRecipeIngredients = async (
+    targetRecipe: Recipe,
+    savedMessage: string,
+    sourceWasSelected: boolean,
+    nextPending?: RecipeDraft,
+  ) => {
+    const missingSodium = !Number.isFinite(targetRecipe.sodiumMg);
     const names = [...new Set(targetRecipe.ingredients.filter((i) => !i.productId && i.name?.trim()).map((i) => i.name!.trim()))];
     if (names.length === 0) {
-      setMessage(savedMessage);
+      notify(
+        appendNextPendingDraftNote(emptySodiumFallbackMessage(savedMessage, missingSodium), nextPending),
+        savedRecipeNoticeTone(missingSodium, 0),
+      );
       return;
     }
     try {
@@ -796,7 +957,10 @@ export default function Dashboard({
       if (!response.ok) throw Error(payload.error || "No se pudieron buscar los ingredientes en Mercadona.");
       const matches = matchRecipeIngredients(targetRecipe.ingredients, payload.results || []);
       setData(applyRecipeMatches.bind(null, targetRecipe.id, matches));
-      setMessage(recipeSavedMessage(matches.unresolvedCount, sourceWasSelected));
+      notify(
+        appendNextPendingDraftNote(recipeSavedMessage(matches.unresolvedCount, sourceWasSelected, missingSodium), nextPending),
+        savedRecipeNoticeTone(missingSodium, matches.unresolvedCount),
+      );
     } catch (error) {
       notify(error instanceof Error ? `Receta guardada. No se pudo completar la búsqueda: ${error.message}` : "Receta guardada, pero no se pudo buscar en Mercadona.", "warning");
     }
@@ -809,7 +973,9 @@ export default function Dashboard({
     setEditingRecipeId(null);
     setRecipeEditorDirty(false);
     setPendingSwitchAction(null);
+    setRecipeResetToken((n) => n + 1);
     setRecipe(emptyRecipeState());
+    notify("Receta actualizada. Buscando sus ingredientes en Mercadona…", "info", true);
     await syncRecipeIngredients(updated, `Receta "${updated.name}" actualizada.`, false);
   };
   const addRecipe = async () => {
@@ -821,14 +987,22 @@ export default function Dashboard({
     const validation = recipeValidationMessage(recipe, selectedDraft, reviewConfirmed);
     if (validation) { notify(validation, "error"); return; }
     const sourceWasSelected = Boolean(selectedDraft);
+    const shouldReturnToLibrary = Boolean(sourceWasSelected && draftReviewOrigin?.fromLibrary);
+    const nextPending = sourceWasSelected
+      ? (dataRef.current.drafts || []).find((d) => d.id !== selectedDraft && pageStatus(d) === "pending")
+      : undefined;
     const newRecipe: Recipe = approvedRecipe(recipe, id(), selectedDraft);
     setData(appendApprovedRecipe.bind(null, newRecipe, selectedDraft));
+    setDraftReviewOrigin(null);
+    setReviewConfirmed(false);
+    setRecipeResetToken((n) => n + 1);
     setRecipe(emptyRecipeState());
     setSelectedDraft(null);
     setRecipeEditorDirty(false);
     setPendingSwitchAction(null);
-    setMessage("Receta revisada y guardada. Buscando sus ingredientes en Mercadona…");
-    await syncRecipeIngredients(newRecipe, recipeSavedMessage(0, sourceWasSelected), sourceWasSelected);
+    if (shouldReturnToLibrary) setTab("Biblioteca");
+    notify("Receta revisada y guardada. Buscando sus ingredientes en Mercadona…", "info", true);
+    await syncRecipeIngredients(newRecipe, recipeSavedMessage(0, sourceWasSelected, !Number.isFinite(newRecipe.sodiumMg)), sourceWasSelected, nextPending);
   };
   const updateRecipe = (recipeId: string, patch: Partial<Recipe>) => {
     if (resettingRecipes) return;
@@ -839,16 +1013,65 @@ export default function Dashboard({
       ),
     }));
   };
+  const confirmRecipeSodium = (targetRecipe: Recipe) => {
+    if (resettingRecipes) return;
+    const prevSodiumEstimated = targetRecipe.sodiumEstimated;
+    const prevSource = targetRecipe.nutritionExtrasSource;
+    updateRecipe(targetRecipe.id, { sodiumEstimated: false, nutritionExtrasSource: "Confirmado manualmente" });
+    startUndo({
+      label: "Deshacer",
+      message: `Sodio confirmado para "${targetRecipe.name}".`,
+      run: () => {
+        updateRecipe(targetRecipe.id, { sodiumEstimated: prevSodiumEstimated, nutritionExtrasSource: prevSource });
+        dismissUndo();
+        notify("Confirmación de sodio deshecha.", "info");
+      },
+    });
+  };
   const chooseIngredientProduct = (selectedRecipe: Recipe, ingredientIndex: number, chosen: Product) => {
     if (resettingRecipes) return;
+    const prevRecipes = dataRef.current.recipes;
+    const targetIngredient = selectedRecipe.ingredients[ingredientIndex];
+    const ingredientName = targetIngredient?.name || "";
+    const targetKey = matchingIngredientKey(targetIngredient?.name, targetIngredient?.unit);
+    const affectedCount = countMatchingUnresolvedRecipes(prevRecipes, targetKey);
     setData(updateChosenIngredient.bind(null, selectedRecipe, ingredientIndex, chosen));
-    setMessage(chosen.id ? `Producto ${chosen.name} asociado a ${selectedRecipe.name}.` : `El ingrediente “${selectedRecipe.ingredients[ingredientIndex]?.name || ""}” queda sin asociar.`);
+    if (chosen.id) {
+      notify(formatLinkedProductMessage(chosen.name, selectedRecipe.name, affectedCount), "success");
+      return;
+    }
+    startUndo({
+      label: "Deshacer",
+      message: formatUnlinkedIngredientMessage(ingredientName, affectedCount),
+      run: () => {
+        setData((current) => ({
+          ...current,
+          recipes: restoreIngredientKey(current.recipes, prevRecipes, targetKey),
+        }));
+        dismissUndo();
+        notify("Ingrediente reactivado para asociar.", "info");
+      },
+    });
   };
   const chooseIngredientBatch = (assignments: BatchProductAssignment[]) => {
     if (resettingRecipes || !assignments.length) return;
+    const prevRecipes = dataRef.current.recipes;
+    const prevProductIds = new Set(dataRef.current.products.map((entry) => entry.id));
+    const addedProductIds = new Set(
+      assignments.map((item) => item.chosen.id).filter((pid) => pid && !prevProductIds.has(pid)),
+    );
     setData((state) => applyChosenIngredientBatch(assignments, state));
     const count = assignments.length;
-    setMessage(count === 1 ? "1 ingrediente asociado automáticamente." : `${count} ingredientes asociados automáticamente.`);
+    const text = count === 1 ? "1 ingrediente asociado automáticamente." : `${count} ingredientes asociados automáticamente.`;
+    startUndo({
+      label: "Deshacer",
+      message: text,
+      run: () => {
+        setData((current) => rollbackBatchProducts(current, prevRecipes, addedProductIds));
+        dismissUndo();
+        notify("Asociación automática deshecha.", "info");
+      },
+    });
   };
   const searchIngredientQuery = async (
     selectedRecipe: Recipe,
@@ -862,15 +1085,16 @@ export default function Dashboard({
     try {
       const options = await fetchMercadonaProductOptions(searchTerm);
       const match = matchIngredientOptions(ingredient, options);
+      const key = matchingIngredientKey(ingredient.name, ingredient.unit);
+      const nextOptions = match.ingredient.productOptions || [];
+      setData((state) => ({
+        ...state,
+        recipes: applyOptionsToMatchingIngredients(state.recipes, key, nextOptions),
+      }));
       if (match.product) {
-        chooseIngredientProduct(selectedRecipe, ingredientIndex, match.product);
+        notify(`Se encontró una coincidencia única para ${ingredient.name || searchTerm}. Revisadla y elegidla.`, "info");
         return;
       }
-      updateRecipe(selectedRecipe.id, {
-        ingredients: selectedRecipe.ingredients.map((entry, index) =>
-          index === ingredientIndex ? match.ingredient : entry,
-        ),
-      });
       notify(formatIngredientSearchMessage(ingredient.name, searchTerm, options.length), "info");
     } catch (error) {
       notify(formatSearchErrorMessage(error), "error");
@@ -884,11 +1108,13 @@ export default function Dashboard({
       setPreview(null);
     }
     setSelectedDraft(null);
+    setDraftReviewOrigin(null);
     setEditingRecipeId(null);
     setRecipeEditorDirty(false);
     setPendingSwitchAction(null);
     setReviewConfirmed(false);
     setOpeningDocument(null);
+    setRecipeResetToken((n) => n + 1);
     setRecipe(emptyRecipeState());
     setImportJobs([]);
     setImportProgress("");
@@ -1031,6 +1257,7 @@ export default function Dashboard({
       calcStatus={calcStatus}
       calcSeconds={calcSeconds}
       onCancelCalc={cancelGenerate}
+      hasUnsavedRecipe={recipeEditorDirty}
     >
       <ResetRecipesModal
         open={resetDialogOpen}
@@ -1047,6 +1274,10 @@ export default function Dashboard({
         message={message}
         noticeTone={noticeTone}
         setMessage={setMessage}
+        onNoticeMouseEnter={() => setNoticePaused(true)}
+        onNoticeMouseLeave={() => setNoticePaused(false)}
+        onNoticeFocus={() => setNoticePaused(true)}
+        onNoticeBlur={() => setNoticePaused(false)}
         undoMessage={undoAction?.message}
         undoSeconds={undoAction ? undoSeconds : undefined}
         onUndo={undoAction?.run}
@@ -1063,8 +1294,12 @@ export default function Dashboard({
         product={product}
         setProduct={setProduct}
         mercadonaInput={mercadonaInput}
-        setMercadonaInput={setMercadonaInput}
+        setMercadonaInput={(value) => {
+          setMercadonaError("");
+          setMercadonaInput(value);
+        }}
         mercadonaBusy={mercadonaBusy}
+        lookupError={mercadonaError}
         lookupMercadona={lookupMercadona}
         addProduct={addProduct}
         updateProduct={updateProduct}
@@ -1072,10 +1307,14 @@ export default function Dashboard({
         recipe={recipe}
         setRecipe={setRecipe}
         editingRecipeId={editingRecipeId}
+        recipeEditorDirty={recipeEditorDirty}
         onEditRecipe={startEditRecipe}
+        onConfirmSodium={confirmRecipeSodium}
         onCancelEdit={cancelEditRecipe}
         onCancelReview={cancelDraftReview}
+        onReturnToLibrary={returnToLibraryFromReview}
         onDirtyChange={setRecipeEditorDirty}
+        recipeResetToken={recipeResetToken}
         pendingSwitchAction={pendingSwitchAction}
         onConfirmSwitch={confirmPendingSwitch}
         onCancelSwitch={cancelPendingSwitch}

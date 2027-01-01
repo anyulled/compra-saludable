@@ -31,6 +31,7 @@ export default async function Login({
           <span className="auth-brand-icon" aria-hidden="true">
             <Leaf size={18} aria-hidden="true" />
           </span>
+          <span className="font-serif text-xl tracking-tight text-foreground">Mesa</span>
           <h1>Vuestra mesa, <em>en orden.</em></h1>
           <p className="auth-copy">
             Plan de 14 días para dos personas que aprovecha cada envase de

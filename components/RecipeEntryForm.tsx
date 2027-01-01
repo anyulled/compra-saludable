@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
+import { Select } from "./ui/select";
 
 type RecipeFieldErrors = {
   review?: string;
@@ -81,16 +82,17 @@ function SaltConverter({ onApply }: { onApply: (sodiumMg: number) => void }) {
   return (
     <div className="salt-helper">
       <label className="field">
-        <span>Sal (g)</span>
+        <span>Convertir desde sal (g)</span>
         <Input
           type="number"
           min="0"
           step="0.1"
-          placeholder="p. ej., 1,5"
+          placeholder="Opcional"
           value={saltGrams}
           onChange={(event) => setSaltGrams(event.target.value)}
         />
       </label>
+      <span className="help">Opcional · 1 g ≈ 400 mg sodio</span>
       {sodiumMg !== null && (
         <Button type="button" size="sm" variant="secondary" onClick={() => onApply(sodiumMg)}>
           {`Usar ${formatNum(sodiumMg, 0)} mg`}
@@ -100,10 +102,56 @@ function SaltConverter({ onApply }: { onApply: (sodiumMg: number) => void }) {
   );
 }
 
-function changeVitaminD(raw: string, recipe: Recipe, setRecipe: (recipe: Recipe) => void) {
-  if (raw === "") return setRecipe({ ...recipe, vitaminDMcg: undefined });
-  const value = Number(raw);
-  if (Number.isFinite(value) && value >= 0) setRecipe({ ...recipe, vitaminDMcg: value });
+function formatOptionalNumber(value: number | undefined) {
+  return value === undefined ? "" : String(value);
+}
+
+function RecipeVitaminDField({
+  value,
+  onChange,
+}: {
+  value: number | undefined;
+  onChange: (next: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(() => formatOptionalNumber(value));
+  const [lastSynced, setLastSynced] = useState(value);
+  const [error, setError] = useState("");
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(formatOptionalNumber(value));
+    setError("");
+  }
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const parsed = parseNonNegativeOptionalNumber(raw);
+    if (!parsed.valid) {
+      setError("La vitamina D debe ser 0 o mayor.");
+      return;
+    }
+    setError("");
+    onChange(parsed.value);
+  };
+  const handleBlur = () => {
+    if (parseNonNegativeOptionalNumber(draft).valid) return;
+    setDraft(formatOptionalNumber(value));
+    setError("");
+  };
+  return (
+    <div>
+      <Field label="Vitamina D por ración (µg; opcional)">
+        <Input
+          type="number"
+          min="0"
+          step="0.1"
+          aria-invalid={error ? true : undefined}
+          value={draft}
+          onChange={(event) => handleChange(event.target.value)}
+          onBlur={handleBlur}
+        />
+      </Field>
+      {error && <span className="field-error" role="alert">{error}</span>}
+    </div>
+  );
 }
 
 function ingredientFieldInvalid(showValidation: boolean, isValid: boolean) {
@@ -163,7 +211,7 @@ function IngredientRow({
           />
         </Field>
         <Field label="Unidad">
-          <select
+          <Select
             aria-label={`Unidad del ingrediente ${index + 1}`}
             value={ingredient.unit || "g"}
             onChange={(event) => onChange(
@@ -175,7 +223,7 @@ function IngredientRow({
             <option value="g">g</option>
             <option value="ml">ml</option>
             <option value="unidades">unidades</option>
-          </select>
+          </Select>
         </Field>
         <Button
           type="button"
@@ -339,8 +387,16 @@ function RecipeSodiumField({
   onConfirm: () => void;
   onApplySalt: (sodiumMg: number) => void;
 }) {
+  const [draft, setDraft] = useState(sodiumMg === undefined ? "" : String(sodiumMg));
+  const [lastSynced, setLastSynced] = useState(sodiumMg);
   const [sodiumError, setSodiumError] = useState("");
+  if (sodiumMg !== lastSynced) {
+    setLastSynced(sodiumMg);
+    setDraft(sodiumMg === undefined ? "" : String(sodiumMg));
+    setSodiumError("");
+  }
   const handleSodiumChange = (raw: string) => {
+    setDraft(raw);
     const parsed = parseNonNegativeOptionalNumber(raw);
     if (!parsed.valid) {
       setSodiumError("El sodio debe ser 0 o mayor.");
@@ -348,6 +404,12 @@ function RecipeSodiumField({
     }
     setSodiumError("");
     onChange(parsed.value);
+  };
+  const handleBlur = () => {
+    if (!parseNonNegativeOptionalNumber(draft).valid) {
+      setDraft(sodiumMg === undefined ? "" : String(sodiumMg));
+      setSodiumError("");
+    }
   };
   return (
     <div>
@@ -357,11 +419,15 @@ function RecipeSodiumField({
           min="0"
           step="any"
           aria-invalid={sodiumError ? true : undefined}
-          value={sodiumMg ?? ""}
+          value={draft}
           onChange={(event) => handleSodiumChange(event.target.value)}
+          onBlur={handleBlur}
         />
       </Field>
       {sodiumError && <span className="field-error" role="alert">{sodiumError}</span>}
+      {draft.trim() === "" && !sodiumError && (
+        <span className="help">Sin sodio, la receta no entrará en el menú hasta completarlo.</span>
+      )}
       {estimated && (
         <div className="badge-row">
           <Badge variant="warning">Sodio estimado</Badge>
@@ -380,15 +446,10 @@ function RecipeAdvancedSection({ recipe, setRecipe }: { recipe: Recipe; setRecip
     <details className="disclosure-section">
       <summary>Nutrición avanzada, grupos y preparación (opcional)</summary>
       <div className="disclosure-body">
-        <Field label="Vitamina D por ración (µg; opcional)">
-          <Input
-            type="number"
-            min="0"
-            step="0.1"
-            value={recipe.vitaminDMcg ?? ""}
-            onChange={(event) => changeVitaminD(event.target.value, recipe, setRecipe)}
-          />
-        </Field>
+        <RecipeVitaminDField
+          value={recipe.vitaminDMcg}
+          onChange={(vitaminDMcg) => setRecipe({ ...recipe, vitaminDMcg })}
+        />
         <Field label="Fuente de vitamina D (opcional)">
           <Input
             value={recipe.vitaminDSource || ""}
@@ -412,8 +473,9 @@ function recipeIdentityKey(
   editingRecipeId: string | null | undefined,
   selectedDraft: string | null,
   recipeId: string | undefined,
+  resetToken = 0,
 ) {
-  return `${editingRecipeId ?? ""}|${selectedDraft ?? ""}|${recipeId ?? ""}`;
+  return `${editingRecipeId ?? ""}|${selectedDraft ?? ""}|${recipeId ?? ""}|${resetToken}`;
 }
 
 function RecipeReviewCheckbox({
@@ -558,7 +620,7 @@ function shouldShowFieldError(
 function RecipeRatingField({ rating, onChange }: { rating: number; onChange: (rating: number) => void }) {
   return (
     <Field label="Preferencia">
-      <select
+      <Select
         aria-label="Preferencia de la receta"
         value={String(rating)}
         onChange={(event) => onChange(Number(event.target.value) || 0)}
@@ -569,12 +631,12 @@ function RecipeRatingField({ rating, onChange }: { rating: number; onChange: (ra
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }
 
-export default function RecipeEntryForm({ recipe, setRecipe, products, selectedDraft, reviewConfirmed, setReviewConfirmed, addRecipe, editingRecipeId, onCancelEdit, onDirtyChange, onCancelReview }: {
+export default function RecipeEntryForm({ recipe, setRecipe, products, selectedDraft, reviewConfirmed, setReviewConfirmed, addRecipe, editingRecipeId, onCancelEdit, onDirtyChange, onCancelReview, resetToken = 0 }: {
   recipe: Recipe;
   setRecipe: (recipe: Recipe) => void;
   products: Product[];
@@ -586,8 +648,9 @@ export default function RecipeEntryForm({ recipe, setRecipe, products, selectedD
   onCancelEdit?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onCancelReview?: () => void;
+  resetToken?: number;
 }) {
-  const identityKey = recipeIdentityKey(editingRecipeId, selectedDraft, recipe.id);
+  const identityKey = recipeIdentityKey(editingRecipeId, selectedDraft, recipe.id, resetToken);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const focusInvalidRef = useRef(false);
   const [baselineKey, setBaselineKey] = useState(identityKey);
@@ -632,6 +695,8 @@ export default function RecipeEntryForm({ recipe, setRecipe, products, selectedD
       setSubmitted(true);
     } else {
       setSubmitted(false);
+      setTouched({});
+      setConfirmingCancel(false);
     }
     addRecipe();
   };
@@ -651,12 +716,12 @@ export default function RecipeEntryForm({ recipe, setRecipe, products, selectedD
             onBlur={() => markTouched("name")}
           />
           <Field label="Comida">
-            <select value={recipe.meal} onChange={(event) => setRecipe({ ...recipe, meal: event.target.value as Meal })}>
+            <Select value={recipe.meal} onChange={(event) => setRecipe({ ...recipe, meal: event.target.value as Meal })}>
               <option>Desayuno</option>
               <option>Comida</option>
               <option>Cena</option>
               <option>Tentempié</option>
-            </select>
+            </Select>
           </Field>
           <RecipeRatingField
             rating={recipe.rating}
@@ -704,14 +769,24 @@ export default function RecipeEntryForm({ recipe, setRecipe, products, selectedD
             onChange={(sodiumMg) => setRecipe({
               ...recipe,
               sodiumMg,
+              sodiumEstimated: false,
               nutritionExtrasSource: sodiumMg === undefined ? undefined : "Confirmado manualmente",
             })}
-            onConfirm={() => setRecipe({ ...recipe, nutritionExtrasSource: "Confirmado manualmente" })}
-            onApplySalt={(sodiumMg) => setRecipe({ ...recipe, sodiumMg, nutritionExtrasSource: "Convertido desde sal" })}
+            onConfirm={() => setRecipe({
+              ...recipe,
+              sodiumEstimated: false,
+              nutritionExtrasSource: "Confirmado manualmente",
+            })}
+            onApplySalt={(sodiumMg) => setRecipe({
+              ...recipe,
+              sodiumMg,
+              sodiumEstimated: false,
+              nutritionExtrasSource: "Convertido desde sal",
+            })}
           />
         </div>
         {showMacrosError && errors.macros && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" role="alert">
             <AlertCircle size={16} aria-hidden="true" />
             <AlertDescription id="recipe-macros-error">{errors.macros}</AlertDescription>
           </Alert>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatEur, formatNum, pluralEs } from "../lib/format.mjs";
+import { formatEur, formatNum, normalizeForSearch, pluralEs } from "../lib/format.mjs";
 import type { IngredientProductOption, Product, Recipe } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -135,24 +135,37 @@ function renderOption(
 function InlineSearchForm({ initialQuery, ingredientLabel, onSearch }: {
   initialQuery: string;
   ingredientLabel: string;
-  onSearch: (query: string) => void;
+  onSearch: (query: string) => void | Promise<void>;
 }) {
   const [query, setQuery] = useState(initialQuery);
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const [lastInitialQuery, setLastInitialQuery] = useState(initialQuery);
+  const [searching, setSearching] = useState(false);
+  if (initialQuery !== lastInitialQuery) {
+    setLastInitialQuery(initialQuery);
+    setQuery(initialQuery);
+  }
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSearch(query.trim() || initialQuery);
+    if (searching) return;
+    setSearching(true);
+    try {
+      await Promise.resolve(onSearch(query.trim() || initialQuery));
+    } finally {
+      setSearching(false);
+    }
   };
   return (
-    <form className="inline-resolver-search" onSubmit={handleSubmit}>
+    <form className="inline-resolver-search" onSubmit={(event) => void handleSubmit(event)}>
       <Input
         type="search"
         aria-label={`Buscar producto para ${ingredientLabel}`}
         placeholder="Editar búsqueda en Mercadona…"
         value={query}
+        disabled={searching}
         onChange={(event) => setQuery(event.target.value)}
       />
-      <Button type="submit" size="sm" variant="secondary">
-        Buscar
+      <Button type="submit" size="sm" variant="secondary" disabled={searching}>
+        {searching ? "Buscando…" : "Buscar"}
       </Button>
     </form>
   );
@@ -173,10 +186,14 @@ function ResolverOptions({ primary, extra, hasOptions, recipe, ingredient, ingre
   }
   return (
     <>
-      {primary.length > 0 && (
+      {primary.length > 0 ? (
         <div className="form-grid">
           {primary.map((option) => renderOption(option, recipe, ingredient, ingredientIndex, count, onChoose))}
         </div>
+      ) : (
+        <p className="help">
+          {`Hay ${pluralEs(extra.length, "coincidencia", "coincidencias")}, pero ninguna coincide con la unidad de la receta.`}
+        </p>
       )}
       {extra.length > 0 && (
         <details className="recipe-details mt-2">
@@ -196,8 +213,8 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, recipeNames, onChoose
   count?: number;
   recipeNames: string[];
   onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
-  onRetry: (recipe: Recipe, ingredientIndex: number) => void;
-  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, query: string) => void;
+  onRetry: (recipe: Recipe, ingredientIndex: number) => void | Promise<void>;
+  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, query: string) => void | Promise<void>;
 }) {
   const ingredient = recipe.ingredients[ingredientIndex];
   const options = ingredient.productOptions || [];
@@ -206,10 +223,9 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, recipeNames, onChoose
   const label = ingredient.name || "ingrediente";
   const handleSearch = (customQuery: string) => {
     if (onSearchQuery) {
-      onSearchQuery(recipe, ingredientIndex, customQuery);
-      return;
+      return onSearchQuery(recipe, ingredientIndex, customQuery);
     }
-    onRetry(recipe, ingredientIndex);
+    return onRetry(recipe, ingredientIndex);
   };
   return (
     <div className="list-row">
@@ -234,11 +250,6 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, recipeNames, onChoose
           onChoose={onChoose}
         />
         <div className="toolbar-actions mt-2">
-          {!options.length && (
-            <Button type="button" size="sm" variant="secondary" onClick={() => onRetry(recipe, ingredientIndex)}>
-              Volver a buscar
-            </Button>
-          )}
           <Button
             type="button"
             size="sm"
@@ -253,6 +264,10 @@ function ResolverRow({ recipe, ingredientIndex, count = 1, recipeNames, onChoose
   );
 }
 
+function shouldPromoteOptions(existing: UnresolvedEntry, candidate: Recipe["ingredients"][number]) {
+  return (existing.ingredient.productOptions?.length ?? 0) === 0 && (candidate.productOptions?.length ?? 0) > 0;
+}
+
 function collectUnresolved(recipes: Recipe[]): UnresolvedEntry[] {
   const unresolvedMap = new Map<string, UnresolvedEntry>();
   for (const recipe of recipes) {
@@ -263,6 +278,11 @@ function collectUnresolved(recipes: Recipe[]): UnresolvedEntry[] {
         if (existing) {
           existing.count += 1;
           if (!existing.recipeNames.includes(recipe.name)) existing.recipeNames.push(recipe.name);
+          if (shouldPromoteOptions(existing, ingredient)) {
+            existing.recipe = recipe;
+            existing.ingredient = ingredient;
+            existing.index = index;
+          }
         } else {
           unresolvedMap.set(key, { recipe, ingredient, index, count: 1, recipeNames: [recipe.name] });
         }
@@ -354,82 +374,220 @@ function ExcludedIngredientsSection({ excluded, onRestoreUnlinked, onRestoreIngr
   );
 }
 
-export default function IngredientProductResolver({
-  recipes,
-  onChoose,
-  onChooseBatch,
-  onRetry,
-  onSearchQuery,
+function resolverSummaryTitle(unresolvedCount: number, excludedCount: number, collapsible: boolean) {
+  if (unresolvedCount > 0) {
+    return collapsible
+      ? `Productos de Mercadona · ${pluralEs(unresolvedCount, "pendiente de asociar", "pendientes de asociar")}`
+      : `Elegir productos de Mercadona (${pluralEs(unresolvedCount, "pendiente", "pendientes")})`;
+  }
+  return collapsible
+    ? `Productos de Mercadona · ${pluralEs(excludedCount, "ingrediente excluido", "ingredientes excluidos")}`
+    : "Ingredientes excluidos";
+}
+
+function resolverToggleLabel(unresolvedCount: number, expanded: boolean) {
+  if (expanded) return unresolvedCount > 0 ? "Ocultar pendientes" : "Ocultar excluidos";
+  return unresolvedCount > 0 ? "Resolver pendientes" : "Ver excluidos";
+}
+
+function findCleanSingleMatches(unresolved: UnresolvedEntry[]) {
+  return unresolved
+    .map((entry) => ({ entry, compatible: compatibleOptions(entry.ingredient) }))
+    .filter((item) => item.compatible.length === 1 && !item.compatible[0].warning);
+}
+
+function ResolverToggleButton({
+  unresolvedCount,
+  expanded,
+  onToggle,
+}: {
+  unresolvedCount: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant={unresolvedCount > 0 ? "outline" : "secondary"}
+      size="sm"
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {resolverToggleLabel(unresolvedCount, expanded)}
+    </Button>
+  );
+}
+
+function ExcludedOnlyResolverCard({
+  excluded,
+  collapsible,
+  expanded,
+  onToggle,
   onRestoreUnlinked,
   onRestoreIngredient,
   onRestoreMatching,
 }: {
-  recipes: Recipe[];
-  onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
-  onChooseBatch?: (assignments: BatchProductAssignment[]) => void;
-  onRetry: (recipe: Recipe, ingredientIndex: number) => void;
-  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, query: string) => void;
+  excluded: ExcludedEntry[];
+  collapsible: boolean;
+  expanded: boolean;
+  onToggle: () => void;
   onRestoreUnlinked?: () => void;
   onRestoreIngredient?: (recipe: Recipe, ingredientIndex: number) => void;
   onRestoreMatching?: (name: string, unit: string) => void;
 }) {
-  const unresolved = collectUnresolved(recipes);
-  const excluded = collectExcluded(recipes);
-  if (!unresolved.length && excluded.length === 0) return null;
-  if (!unresolved.length) {
-    return (
-      <Card className="mb-4">
-        <CardContent className="pt-5">
+  const showBody = !collapsible || expanded;
+  return (
+    <Card className="mb-4">
+      {collapsible && (
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-lg font-normal">
+            {resolverSummaryTitle(0, excluded.length, true)}
+          </CardTitle>
+          <ResolverToggleButton unresolvedCount={0} expanded={expanded} onToggle={onToggle} />
+        </CardHeader>
+      )}
+      {showBody && (
+        <CardContent className={collapsible ? undefined : "pt-5"}>
           <ExcludedIngredientsSection
             excluded={excluded}
             onRestoreUnlinked={onRestoreUnlinked}
             onRestoreIngredient={onRestoreIngredient}
+            onRestoreMatching={onRestoreMatching}
           />
         </CardContent>
-      </Card>
-    );
-  }
-  const singleMatches = unresolved
-    .map((entry) => ({ entry, compatible: compatibleOptions(entry.ingredient) }))
-    .filter((item) => item.compatible.length === 1);
-  const autoAssignExact = () => {
-    const assignments: BatchProductAssignment[] = singleMatches.map(({ entry, compatible }) => ({
-      recipe: entry.recipe,
-      ingredientIndex: entry.index,
-      chosen: toProduct(compatible[0]),
-    }));
-    if (onChooseBatch) {
-      onChooseBatch(assignments);
-      return;
-    }
-    for (const assignment of assignments) {
-      onChoose(assignment.recipe, assignment.ingredientIndex, assignment.chosen);
-    }
-  };
+      )}
+    </Card>
+  );
+}
+
+function SingleMatchPreview({
+  matches,
+  onApply,
+}: {
+  matches: Array<{ entry: UnresolvedEntry; compatible: IngredientProductOption[] }>;
+  onApply: () => void;
+}) {
+  if (matches.length === 0) return null;
   return (
-    <Card className="mb-4">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-        <CardTitle className="text-lg font-normal">
-          {`Elegir productos de Mercadona (${pluralEs(unresolved.length, "pendiente", "pendientes")})`}
-        </CardTitle>
-        {singleMatches.length > 0 && (
-          <Button type="button" variant="secondary" onClick={autoAssignExact}>
-            {`Auto-asociar exactas (${singleMatches.length})`}
-          </Button>
+    <div className="rounded-lg border border-border bg-secondary/50 p-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="text-xs font-semibold text-foreground">
+          {`Coincidencias únicas listas para revisar (${matches.length})`}
+        </strong>
+        <Button type="button" size="sm" variant="secondary" onClick={onApply}>
+          {`Auto-asociar exactas (${matches.length})`}
+        </Button>
+      </div>
+      <ul className="flex flex-col gap-1 text-xs text-muted-foreground m-0 p-0 list-none">
+        {matches.slice(0, 6).map(({ entry, compatible }) => {
+          const option = compatible[0];
+          const priceLabel = option.price === null ? "sin precio" : formatEur(option.price);
+          return (
+            <li key={`${entry.recipe.id}-${entry.index}`}>
+              {`${entry.ingredient.name || "Ingrediente"} → ${option.name} (${option.size ?? "?"} ${option.unit || ""} · ${priceLabel})`}
+            </li>
+          );
+        })}
+        {matches.length > 6 && (
+          <li>{`… y ${matches.length - 6} coincidencias más.`}</li>
         )}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <ExcludedIngredientsSection
-          excluded={excluded}
-          onRestoreUnlinked={onRestoreUnlinked}
-          onRestoreIngredient={onRestoreIngredient}
-          onRestoreMatching={onRestoreMatching}
-        />
-        <p className="help">
-          Revisad que el producto, el formato y la unidad coincidan con la receta antes de asociarlo. La asociación no estima la nutrición.
-        </p>
-        <div className="list">
-          {unresolved.map(({ recipe, index, count, recipeNames }) => (
+      </ul>
+    </div>
+  );
+}
+
+const RESOLVER_PAGE_SIZE = 10;
+
+function sortAndFilterUnresolved(entries: UnresolvedEntry[], query: string) {
+  const normalized = normalizeForSearch(query);
+  const filtered = normalized
+    ? entries.filter((entry) => normalizeForSearch(`${entry.ingredient.name || ""} ${entry.recipeNames.join(" ")}`).includes(normalized))
+    : entries;
+  return [...filtered].sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return (a.ingredient.name || "").localeCompare(b.ingredient.name || "", "es");
+  });
+}
+
+function ResolverFilterBar({ query, total, onChange }: {
+  query: string;
+  total: number;
+  onChange: (next: string) => void;
+}) {
+  if (total <= 5 && !query) return null;
+  return (
+    <Input
+      type="search"
+      aria-label="Filtrar ingredientes pendientes"
+      placeholder="Filtrar ingrediente o receta…"
+      value={query}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+function ResolverPaginationButton({ remaining, onShowMore }: { remaining: number; onShowMore: () => void }) {
+  if (remaining <= 0) return null;
+  return (
+    <div className="mt-2">
+      <Button type="button" size="sm" variant="outline" onClick={onShowMore}>
+        {`Mostrar más (${pluralEs(remaining, "restante", "restantes")})`}
+      </Button>
+    </div>
+  );
+}
+
+function ResolverBody({
+  singleMatches,
+  onApplyExact,
+  excluded,
+  onRestoreUnlinked,
+  onRestoreIngredient,
+  onRestoreMatching,
+  filterQuery,
+  totalUnresolved,
+  onFilterChange,
+  visibleUnresolved,
+  remainingCount,
+  onShowMore,
+  onChoose,
+  onRetry,
+  onSearchQuery,
+}: {
+  singleMatches: Array<{ entry: UnresolvedEntry; compatible: IngredientProductOption[] }>;
+  onApplyExact: () => void;
+  excluded: ExcludedEntry[];
+  onRestoreUnlinked?: () => void;
+  onRestoreIngredient?: (recipe: Recipe, ingredientIndex: number) => void;
+  onRestoreMatching?: (name: string, unit: string) => void;
+  filterQuery: string;
+  totalUnresolved: number;
+  onFilterChange: (next: string) => void;
+  visibleUnresolved: UnresolvedEntry[];
+  remainingCount: number;
+  onShowMore: () => void;
+  onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
+  onRetry: (recipe: Recipe, ingredientIndex: number) => void | Promise<void>;
+  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, query: string) => void | Promise<void>;
+}) {
+  return (
+    <CardContent className="flex flex-col gap-3">
+      <SingleMatchPreview matches={singleMatches} onApply={onApplyExact} />
+      <ExcludedIngredientsSection
+        excluded={excluded}
+        onRestoreUnlinked={onRestoreUnlinked}
+        onRestoreIngredient={onRestoreIngredient}
+        onRestoreMatching={onRestoreMatching}
+      />
+      <p className="help">
+        Revisad que el producto, el formato y la unidad coincidan con la receta antes de asociarlo. La asociación no estima la nutrición.
+      </p>
+      <ResolverFilterBar query={filterQuery} total={totalUnresolved} onChange={onFilterChange} />
+      <div className="list">
+        {visibleUnresolved.length === 0 ? (
+          <p className="help">Ningún ingrediente pendiente coincide con el filtro.</p>
+        ) : (
+          visibleUnresolved.map(({ recipe, index, count, recipeNames }) => (
             <ResolverRow
               key={`${recipe.id}-${index}`}
               recipe={recipe}
@@ -440,9 +598,121 @@ export default function IngredientProductResolver({
               onRetry={onRetry}
               onSearchQuery={onSearchQuery}
             />
-          ))}
+          ))
+        )}
+      </div>
+      <ResolverPaginationButton remaining={remainingCount} onShowMore={onShowMore} />
+    </CardContent>
+  );
+}
+
+function applyAutoAssignments(
+  singleMatches: Array<{ entry: UnresolvedEntry; compatible: IngredientProductOption[] }>,
+  onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void,
+  onChooseBatch?: (assignments: BatchProductAssignment[]) => void,
+) {
+  const assignments: BatchProductAssignment[] = singleMatches.map(({ entry, compatible }) => ({
+    recipe: entry.recipe,
+    ingredientIndex: entry.index,
+    chosen: toProduct(compatible[0]),
+  }));
+  if (onChooseBatch) {
+    onChooseBatch(assignments);
+    return;
+  }
+  for (const assignment of assignments) {
+    onChoose(assignment.recipe, assignment.ingredientIndex, assignment.chosen);
+  }
+}
+
+export default function IngredientProductResolver({
+  recipes,
+  onChoose,
+  onChooseBatch,
+  onRetry,
+  onSearchQuery,
+  onRestoreUnlinked,
+  onRestoreIngredient,
+  onRestoreMatching,
+  collapsible = false,
+}: {
+  recipes: Recipe[];
+  onChoose: (recipe: Recipe, ingredientIndex: number, product: Product) => void;
+  onChooseBatch?: (assignments: BatchProductAssignment[]) => void;
+  onRetry: (recipe: Recipe, ingredientIndex: number) => void | Promise<void>;
+  onSearchQuery?: (recipe: Recipe, ingredientIndex: number, query: string) => void | Promise<void>;
+  onRestoreUnlinked?: () => void;
+  onRestoreIngredient?: (recipe: Recipe, ingredientIndex: number) => void;
+  onRestoreMatching?: (name: string, unit: string) => void;
+  collapsible?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(RESOLVER_PAGE_SIZE);
+  const unresolved = collectUnresolved(recipes);
+  const excluded = collectExcluded(recipes);
+  if (!unresolved.length && excluded.length === 0) return null;
+  if (!unresolved.length) {
+    return (
+      <ExcludedOnlyResolverCard
+        excluded={excluded}
+        collapsible={collapsible}
+        expanded={expanded}
+        onToggle={() => setExpanded((prev) => !prev)}
+        onRestoreUnlinked={onRestoreUnlinked}
+        onRestoreIngredient={onRestoreIngredient}
+        onRestoreMatching={onRestoreMatching}
+      />
+    );
+  }
+  const singleMatches = findCleanSingleMatches(unresolved);
+  const filteredUnresolved = sortAndFilterUnresolved(unresolved, filterQuery);
+  const visibleUnresolved = filteredUnresolved.slice(0, visibleCount);
+  const remainingCount = filteredUnresolved.length - visibleUnresolved.length;
+  const showBody = !collapsible || expanded;
+  return (
+    <Card className="mb-4">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-lg font-normal">
+          {resolverSummaryTitle(unresolved.length, excluded.length, collapsible)}
+        </CardTitle>
+        <div className="row-actions">
+          {collapsible && !expanded && singleMatches.length > 0 && (
+            <Badge variant="secondary">
+              {pluralEs(singleMatches.length, "lista para revisar", "listas para revisar")}
+            </Badge>
+          )}
+          {collapsible && (
+            <ResolverToggleButton
+              unresolvedCount={unresolved.length}
+              expanded={expanded}
+              onToggle={() => setExpanded((prev) => !prev)}
+            />
+          )}
         </div>
-      </CardContent>
+      </CardHeader>
+      {showBody && (
+        <ResolverBody
+          singleMatches={singleMatches}
+          onApplyExact={() => applyAutoAssignments(singleMatches, onChoose, onChooseBatch)}
+          excluded={excluded}
+          onRestoreUnlinked={onRestoreUnlinked}
+          onRestoreIngredient={onRestoreIngredient}
+          onRestoreMatching={onRestoreMatching}
+          filterQuery={filterQuery}
+          totalUnresolved={unresolved.length}
+          onFilterChange={(next) => {
+            setFilterQuery(next);
+            setVisibleCount(RESOLVER_PAGE_SIZE);
+          }}
+          visibleUnresolved={visibleUnresolved}
+          remainingCount={remainingCount}
+          onShowMore={() => setVisibleCount((prev) => prev + RESOLVER_PAGE_SIZE)}
+          onChoose={onChoose}
+          onRetry={onRetry}
+          onSearchQuery={onSearchQuery}
+        />
+      )}
     </Card>
   );
 }

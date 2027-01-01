@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { foodGroups } from "../lib/nutrients.mjs";
 import type { OptimizationOptions } from "../lib/types";
 import { Badge } from "./ui/badge";
@@ -31,12 +31,21 @@ function omitKey(record: Record<string, string>, key: string) {
 export default function OptimizationSettings({
   options,
   update,
+  onErrorCountChange,
 }: {
   options: OptimizationOptions;
   update: (patch: Partial<OptimizationOptions>) => void;
+  onErrorCountChange?: (count: number) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const errorCount = Object.keys(errors).length;
+  const categoryErrorCount = Object.keys(errors).filter((key) => key.startsWith("cat:")).length;
+
+  useEffect(() => {
+    onErrorCountChange?.(errorCount);
+  }, [errorCount, onErrorCountChange]);
 
   const clearField = (key: string) => {
     setDrafts((current) => omitKey(current, key));
@@ -80,6 +89,7 @@ export default function OptimizationSettings({
   };
 
   const resetAll = () => {
+    setConfirmingReset(false);
     setDrafts({});
     setErrors({});
     update({ startDate: undefined, maxRecipeRepetitions: undefined, categoryMinimums: {} });
@@ -95,18 +105,31 @@ export default function OptimizationSettings({
     <Card className="mb-4">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-lg">Preferencias del plan</CardTitle>
-        <Button variant="secondary" size="sm" disabled={!canReset} onClick={resetAll}>
-          Restablecer preferencias
-        </Button>
+        {confirmingReset ? (
+          <span className="confirm-inline">
+            <span>¿Restablecer?</span>
+            <Button variant="destructiveOutline" size="sm" onClick={resetAll}>
+              Sí, restablecer
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setConfirmingReset(false)}>
+              Cancelar
+            </Button>
+          </span>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={!canReset} onClick={() => setConfirmingReset(true)}>
+            Restablecer preferencias
+          </Button>
+        )}
       </CardHeader>
       <CardContent>
         <p className="help">
-          El cálculo favorece cierta variedad. Los límites siguientes son opcionales y obligatorios cuando se activan; pueden hacer que no exista solución.
+          El cálculo favorece cierta variedad. Los límites siguientes son opcionales y obligatorios cuando se activan; pueden hacer que no encontremos un menú que cumpla todas las reglas a la vez.
         </p>
         <div className="form-grid">
           <label className="field">
             Inicio del plan
             <Input
+              id="plan-start-date-input"
               type="date"
               value={options.startDate || ""}
               onChange={(event) => update({ startDate: event.target.value || undefined })}
@@ -137,6 +160,9 @@ export default function OptimizationSettings({
               <span>Mínimo de recetas por semana</span>
               {activeWeeklyMinimums > 0 && (
                 <Badge variant="secondary">{activeWeeklyMinimums}</Badge>
+              )}
+              {categoryErrorCount > 0 && (
+                <Badge variant="destructive">{categoryErrorCount} con error</Badge>
               )}
             </span>
           </summary>

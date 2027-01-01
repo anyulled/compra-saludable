@@ -114,9 +114,8 @@ function LibraryDocumentsCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="help">
-          Un archivo puede aprobarse cuando todas sus páginas estén revisadas o
-          marcadas como no receta. El estado del archivo no sustituye la
-          revisión de cada receta.
+          Aprobar un archivo es opcional y sirve solo para vuestra organización:
+          no bloquea el menú ni sustituye la revisión de cada receta.
         </p>
         {documents.length === 0 ? (
           <p className="help">{emptyText}</p>

@@ -70,6 +70,7 @@ export type Recipe = {
   ingredients: Ingredient[];
   rating: number;
   sodiumMg?: number;
+  sodiumEstimated?: boolean;
   vitaminDMcg?: number;
   vitaminDSource?: string;
   fiberG?: number;

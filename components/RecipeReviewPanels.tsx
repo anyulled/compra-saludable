@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle, Upload } from "lucide-react";
 import { normalizeForSearch, pluralEs } from "../lib/format.mjs";
 import { pageStatus } from "../lib/import-status.mjs";
@@ -137,7 +137,7 @@ export function RecipeImportCard({ importing, progress, jobs, upload }: {
         {importing && <p role="status">{progress || "Leyendo el documento…"}</p>}
         {jobs.length > 0 && <ul className="import-job-list" aria-label="Estado de importación">{jobs.map(renderImportJob)}</ul>}
         <p className="help">
-          El PDF y el OCR se procesan en este navegador. Los borradores y el original se guardan en vuestro espacio privado. Revisad manualmente el texto y las recetas detectadas.
+          El PDF y la lectura automática se procesan en este navegador. Los borradores y el original se guardan en vuestro espacio privado. Revisad manualmente el texto y las recetas detectadas.
         </p>
       </CardContent>
     </Card>
@@ -253,8 +253,9 @@ function DraftActions({ draft, hasRecipe, selected, review, setStatus, clearSele
   );
 }
 
-function DraftRow({ draft, recipes, selectedDraft, review, setStatus, setSelectedDraft }: {
+function DraftRow({ draft, warningCount, recipes, selectedDraft, review, setStatus, setSelectedDraft }: {
   draft: RecipeDraft;
+  warningCount: number;
   recipes: State["recipes"];
   selectedDraft: string | null;
   review: (draft: RecipeDraft) => void;
@@ -262,11 +263,6 @@ function DraftRow({ draft, recipes, selectedDraft, review, setStatus, setSelecte
   setSelectedDraft: (id: string | null) => void;
 }) {
   const hasRecipe = recipes.some((recipe) => recipe.sourceDraftId === draft.id);
-  const extracted = extractRecipe(draft.text, {
-    filename: draft.filename,
-    pageNumber: draft.page,
-    method: draft.method,
-  });
   const status = pageStatus(draft);
   return (
     <div className="list-row">
@@ -276,9 +272,9 @@ function DraftRow({ draft, recipes, selectedDraft, review, setStatus, setSelecte
           <div className="badge-row">
             <Badge variant="outline">{`Página ${draft.page}`}</Badge>
             <Badge variant={draftStatusBadgeVariant(status)}>{draftStatusLabel(draft)}</Badge>
-            {extracted.reviewReasons.length > 0 && (
-              <Badge variant="warning" title={extracted.reviewReasons.join(" · ")}>
-                {pluralEs(extracted.reviewReasons.length, "aviso", "avisos")}
+            {warningCount > 0 && (
+              <Badge variant="warning">
+                {pluralEs(warningCount, "aviso", "avisos")}
               </Badge>
             )}
           </div>
@@ -352,6 +348,18 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
 }) {
   const [userFilter, setUserFilter] = useState<DraftFilter | null>(null);
   const [query, setQuery] = useState("");
+  const warningCountsById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const draft of drafts) {
+      const extracted = extractRecipe(draft.text, {
+        filename: draft.filename,
+        pageNumber: draft.page,
+        method: draft.method,
+      });
+      map.set(draft.id, extracted.reviewReasons.length);
+    }
+    return map;
+  }, [drafts]);
   if (drafts.length === 0) return null;
   const { pending: pendingCount, reviewed: reviewedCount, discarded: discardedCount } = countDraftStatuses(drafts);
   const defaultFilter: DraftFilter = pendingCount > 0 ? "pending" : "all";
@@ -373,7 +381,7 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
         {pendingCount === 0 && (
           <Alert variant="success">
             <AlertDescription>
-              {`Todas las páginas importadas han sido procesadas (${pluralEs(drafts.length, "página", "páginas")}: ${pluralEs(reviewedCount, "receta lista", "recetas listas")}, ${pluralEs(discardedCount, "descartada", "descartadas")}). No quedan excepciones pendientes de revisión.`}
+              {`Todas las páginas importadas han sido procesadas (${pluralEs(drafts.length, "página", "páginas")}: ${pluralEs(reviewedCount, "página revisada", "páginas revisadas")}, ${pluralEs(discardedCount, "descartada", "descartadas")}). No quedan páginas pendientes de revisión.`}
             </AlertDescription>
           </Alert>
         )}
@@ -426,6 +434,7 @@ export function DraftReviewList({ drafts, recipes, selectedDraft, review, setSta
               <DraftRow
                 key={draft.id}
                 draft={draft}
+                warningCount={warningCountsById.get(draft.id) ?? 0}
                 recipes={recipes}
                 selectedDraft={selectedDraft}
                 review={review}
@@ -448,7 +457,19 @@ function ExistingPdfPreview({ draft, preview, openDocument, openingDocument }: {
 }) {
   const documentId = draft.storedDocumentId || draft.documentId;
   if (preview && preview.documentId === documentId && preview.filename === draft.filename) {
-    return <iframe title={`PDF original, página ${draft.page}`} className="pdf-preview" src={`${preview.url}#page=${draft.page}`} />;
+    return (
+      <div className="flex flex-col gap-2">
+        <a
+          href={preview.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs font-semibold underline underline-offset-2 self-start"
+        >
+          Abrir PDF en pestaña nueva
+        </a>
+        <iframe title={`PDF original, página ${draft.page}`} className="pdf-preview" src={`${preview.url}#page=${draft.page}`} />
+      </div>
+    );
   }
   if (!draft.documentPath) return null;
   const isOpening = openingDocument === documentId;
@@ -470,9 +491,11 @@ function LocalPdfPicker({ draft, setPreview, setMessage }: {
   return (
     <div className="flex flex-col gap-2">
       <p className="help">Este borrador antiguo no tiene un original privado. Podéis elegir de nuevo el PDF para compararlo; no se volverá a importar.</p>
-      <label className="field">
-        <span>Abrir PDF original</span>
+      <label className="file-drop-label">
+        <Upload size={16} className="pointer-events-none" aria-hidden="true" />
+        <span className="pointer-events-none">Abrir PDF original</span>
         <input
+          className="sr-only"
           type="file"
           accept="application/pdf,.pdf"
           onChange={(event) => {

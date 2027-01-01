@@ -8,25 +8,38 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
+import { Select } from "./ui/select";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-function NumberField({ label, value, onChange, step = "1" }: {
+function NumberField({ label, value, onChange, step = "1", allowZero = false }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
   step?: string;
+  allowZero?: boolean;
 }) {
+  const displayValue = allowZero ? (Number.isFinite(value) ? value : "") : value || "";
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value;
+    if (raw === "") {
+      onChange(0);
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    onChange(parsed);
+  };
   return (
     <Field label={label}>
       <Input
         type="number"
         min="0"
         step={step}
-        value={value || ""}
-        onChange={(event) => onChange(Number(event.target.value) || 0)}
+        value={displayValue}
+        onChange={handleChange}
       />
     </Field>
   );
@@ -47,13 +60,13 @@ function parseNonNegative(raw: string): number | null {
   return parseFiniteNonNegative(Number(raw));
 }
 
-function parseDraftNumber(raw: string, minPositive: boolean): { value: number | null; error: string } {
+function parseDraftNumber(raw: string, minPositive: boolean, minPositiveLabel = "El tamaño del envase"): { value: number | null; error: string } {
   if (raw.trim() === "") return { value: null, error: "" };
   const parsed = parseNonNegative(raw);
   if (parsed === null || (minPositive && parsed <= 0)) {
     return {
       value: null,
-      error: minPositive ? "El tamaño del envase debe ser mayor que 0." : "",
+      error: minPositive ? `${minPositiveLabel} debe ser mayor que 0.` : "",
     };
   }
   return { value: parsed, error: "" };
@@ -68,7 +81,21 @@ function validateNewProduct(value: Product): string[] {
   if (!Number.isFinite(value.price) || value.price <= 0) {
     errors.push("El precio por envase debe ser mayor que 0.");
   }
+  if (!Number.isFinite(value.stock) || value.stock < 0) {
+    errors.push("Las existencias no pueden ser negativas.");
+  }
   return errors;
+}
+
+function flushDraftNumber(
+  raw: string,
+  current: number,
+  requirePositive: boolean,
+  minPositiveLabel: string,
+  onCommit: (next: number) => void,
+) {
+  const result = parseDraftNumber(raw, requirePositive, minPositiveLabel);
+  if (result.value !== null && result.value !== current) onCommit(result.value);
 }
 
 function DraftNumberInput({
@@ -78,6 +105,7 @@ function DraftNumberInput({
   ariaLabel,
   fallback = 0,
   minPositive = false,
+  minPositiveLabel = "El tamaño del envase",
   onCommit,
 }: {
   value: number;
@@ -86,6 +114,7 @@ function DraftNumberInput({
   ariaLabel?: string;
   fallback?: number;
   minPositive?: boolean;
+  minPositiveLabel?: string;
   onCommit: (next: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -93,6 +122,8 @@ function DraftNumberInput({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const timerRef = useRef<number | null>(null);
+  const latestRef = useRef({ draft, value, minPositive, onCommit });
+  latestRef.current = { draft, value, minPositive, onCommit };
 
   if (value !== lastSynced) {
     setLastSynced(value);
@@ -108,11 +139,17 @@ function DraftNumberInput({
     }
   };
 
-  useEffect(() => clearTimer, []);
+  useEffect(() => () => {
+    if (timerRef.current === null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const { draft: raw, value: current, minPositive: requirePositive, onCommit: commitFn } = latestRef.current;
+    flushDraftNumber(raw, current, requirePositive, minPositiveLabel, commitFn);
+  }, [minPositiveLabel]);
 
   const commitDraft = (raw: string, useFallback: boolean) => {
     clearTimer();
-    const result = parseDraftNumber(raw, minPositive);
+    const result = parseDraftNumber(raw, minPositive, minPositiveLabel);
     if (useFallback && result.error) {
       setError("");
       setDraft(String(fallback));
@@ -130,7 +167,7 @@ function DraftNumberInput({
   const handleChange = (raw: string) => {
     setDraft(raw);
     setNotice("");
-    if (error && parseDraftNumber(raw, minPositive).value !== null) setError("");
+    if (error && parseDraftNumber(raw, minPositive, minPositiveLabel).value !== null) setError("");
     clearTimer();
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
@@ -205,15 +242,15 @@ function ProductEntry({ value, onChange, onAdd }: {
             />
           </Field>
           <Field label="Unidad">
-            <select value={value.unit} onChange={(e) => handleChange({ ...value, unit: e.target.value })}>
+            <Select value={value.unit} onChange={(e) => handleChange({ ...value, unit: e.target.value })}>
               <option>g</option>
               <option>ml</option>
               <option>unidades</option>
-            </select>
+            </Select>
           </Field>
           <NumberField label="Tamaño del envase" value={value.size} onChange={(size) => handleChange({ ...value, size })} />
           <NumberField label="Precio por envase (€)" value={value.price} onChange={(price) => handleChange({ ...value, price })} step="0.01" />
-          <NumberField label="Existencias en casa" value={value.stock} onChange={(stock) => handleChange({ ...value, stock })} />
+          <NumberField label="Existencias en casa" value={value.stock} allowZero onChange={(stock) => handleChange({ ...value, stock })} />
           <Field label="Caducidad de existencias (opcional)">
             <Input type="date" value={value.expiresOn || ""} onChange={(e) => handleChange({ ...value, expiresOn: e.target.value || undefined })} />
           </Field>
@@ -293,13 +330,59 @@ function productMeta(product: Product) {
   return parts.join(" · ");
 }
 
-function ProductRow({ product, update, onDelete }: {
+function DraftProductNameInput({
+  value,
+  ariaLabel,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [lastSynced, setLastSynced] = useState(value);
+  const [notice, setNotice] = useState("");
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(value);
+    setNotice("");
+  }
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    setNotice("");
+    if (raw.trim()) onCommit(raw);
+  };
+  const handleBlur = () => {
+    if (draft.trim()) return;
+    setDraft(value);
+    setNotice("El nombre no puede quedar vacío.");
+  };
+  return (
+    <>
+      <Input
+        aria-label={ariaLabel}
+        value={draft}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={handleBlur}
+      />
+      {notice && <span className="help" role="status">{notice}</span>}
+    </>
+  );
+}
+
+function ProductRow({ product, update, onDelete, onFocusRow, onBlurRow }: {
   product: Product;
   update: (id: string, patch: Partial<Product>) => void;
   onDelete?: (product: Product) => void;
+  onFocusRow?: () => void;
+  onBlurRow?: (event: React.FocusEvent<HTMLDivElement>) => void;
 }) {
   return (
-    <div className="list-row product-card">
+    <div
+      className="list-row product-card"
+      onFocusCapture={onFocusRow}
+      onBlurCapture={onBlurRow}
+    >
       <div className="product-card-body">
         <div className="recipe-card-head">
           <div>
@@ -326,10 +409,10 @@ function ProductRow({ product, update, onDelete }: {
           <summary>Editar producto o precio</summary>
           <div className="product-details-body">
             <div className="form-grid three">
-              <Field label="Nombre"><Input aria-label={`Nombre de ${product.name}`} value={product.name} onChange={(e) => update(product.id, { name: e.target.value })} /></Field>
+              <Field label="Nombre"><DraftProductNameInput ariaLabel={`Nombre de ${product.name}`} value={product.name} onCommit={(name) => update(product.id, { name })} /></Field>
               <Field label="Tamaño del envase"><DraftNumberInput ariaLabel={`Tamaño del envase de ${product.name}`} value={product.size} fallback={product.size} minPositive onCommit={(size) => update(product.id, { size })} /></Field>
-              <Field label="Unidad"><select aria-label={`Unidad de ${product.name}`} value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></select></Field>
-              <Field label="Precio por envase (€)"><DraftNumberInput ariaLabel={`Precio por envase de ${product.name} (€)`} value={product.price} step="0.01" onCommit={(price) => update(product.id, { price })} /></Field>
+              <Field label="Unidad"><Select aria-label={`Unidad de ${product.name}`} value={product.unit} onChange={(e) => update(product.id, { unit: e.target.value })}><option value="g">g</option><option value="ml">ml</option><option value="unidades">unidades</option></Select></Field>
+              <Field label="Precio por envase (€)"><DraftNumberInput ariaLabel={`Precio por envase de ${product.name} (€)`} value={product.price} step="0.01" fallback={product.price} minPositive minPositiveLabel="El precio por envase" onCommit={(price) => update(product.id, { price })} /></Field>
               <Field label="Caducidad de existencias"><Input type="date" aria-label={`Caducidad de existencias de ${product.name}`} value={product.expiresOn || ""} onChange={(e) => update(product.id, { expiresOn: e.target.value || undefined })} /></Field>
             </div>
             <ProductDeleteControls product={product} onDelete={onDelete} />
@@ -340,29 +423,42 @@ function ProductRow({ product, update, onDelete }: {
   );
 }
 
-export default function ProductsPanel({ products, product, setProduct, query, setQuery, busy, onLookup, onAdd, onUpdate, onDelete }: {
+export default function ProductsPanel({ products, product, setProduct, query, setQuery, busy, lookupError, onLookup, onAdd, onUpdate, onDelete }: {
   products: Product[];
   product: Product;
   setProduct: (product: Product) => void;
   query: string;
   setQuery: (query: string) => void;
   busy: boolean;
+  lookupError?: string;
   onLookup: () => void;
   onAdd: () => void;
   onUpdate: (id: string, patch: Partial<Product>) => void;
   onDelete?: (product: Product) => void;
 }) {
   const [filter, setFilter] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const shouldAutoOpen = products.length === 0 || Boolean(product.name);
+  const [addOpen, setAddOpen] = useState(shouldAutoOpen);
+  const [lastAutoOpen, setLastAutoOpen] = useState(shouldAutoOpen);
+  if (shouldAutoOpen !== lastAutoOpen) {
+    setLastAutoOpen(shouldAutoOpen);
+    if (shouldAutoOpen) setAddOpen(true);
+  }
   const search = normalizeForSearch(filter).trim();
   const visible = search
-    ? products.filter((item) => normalizeForSearch(item.name).includes(search))
+    ? products.filter((item) => item.id === editingId || normalizeForSearch(item.name).includes(search))
     : products;
   return (
     <>
       <div className="eyebrow muted">VUESTRA DESPENSA</div>
       <h1 className="page-title">Productos <em>y envases.</em></h1>
       <p className="intro">Solo tenéis que tocar aquí si queréis descontar lo que ya tenéis en casa o actualizar algún precio.</p>
-      <details className="disclosure-card" open={products.length === 0 || Boolean(product.name)}>
+      <details
+        className="disclosure-card"
+        open={addOpen}
+        onToggle={(event) => setAddOpen(event.currentTarget.open)}
+      >
         <summary>Añadir producto o consultar en Mercadona</summary>
         <div className="disclosure-body">
           <Card>
@@ -382,6 +478,11 @@ export default function ProductsPanel({ products, product, setProduct, query, se
                 <Input aria-label="Identificador o enlace de Mercadona" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ej. 10005" />
                 <Button type="submit" variant="secondary" disabled={busy || !query.trim()}>{busy ? "Consultando…" : "Consultar producto"}</Button>
               </form>
+              {lookupError && (
+                <Alert variant="destructive" role="alert">
+                  <AlertDescription>{lookupError}</AlertDescription>
+                </Alert>
+              )}
             </CardContent>
           </Card>
           <ProductEntry value={product} onChange={setProduct} onAdd={onAdd} />
@@ -417,7 +518,20 @@ export default function ProductsPanel({ products, product, setProduct, query, se
               {visible.length === 0 ? (
                 <p className="help">No hay productos que coincidan con la búsqueda.</p>
               ) : (
-                visible.map((item) => <ProductRow key={item.id} product={item} update={onUpdate} onDelete={onDelete} />)
+                visible.map((item) => (
+                  <ProductRow
+                    key={item.id}
+                    product={item}
+                    update={onUpdate}
+                    onDelete={onDelete}
+                    onFocusRow={() => setEditingId(item.id)}
+                    onBlurRow={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setEditingId((current) => (current === item.id ? null : current));
+                      }
+                    }}
+                  />
+                ))
               )}
             </div>
           </CardContent>

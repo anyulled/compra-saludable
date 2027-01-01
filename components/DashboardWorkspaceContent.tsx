@@ -5,7 +5,7 @@ import Library from "./Library";
 import MenuPlanningPanel from "./MenuPlanningPanel";
 import Profiles from "./Profiles";
 import ProductsPanel from "./ProductsPanel";
-import RecipesPanel from "./RecipesPanel";
+import RecipesPanel, { SwitchConfirmBanner } from "./RecipesPanel";
 import ShoppingPanel from "./ShoppingPanel";
 import WellnessHome from "./WellnessHome";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
@@ -38,6 +38,10 @@ type Props = {
   message: string;
   noticeTone?: NoticeTone;
   setMessage: (message: string) => void;
+  onNoticeMouseEnter?: () => void;
+  onNoticeMouseLeave?: () => void;
+  onNoticeFocus?: () => void;
+  onNoticeBlur?: () => void;
   undoMessage?: string;
   undoSeconds?: number;
   onUndo?: () => void;
@@ -56,6 +60,7 @@ type Props = {
   mercadonaInput: string;
   setMercadonaInput: (value: string) => void;
   mercadonaBusy: boolean;
+  lookupError?: string;
   lookupMercadona: () => void;
   addProduct: () => void;
   updateProduct: (id: string, patch: Partial<Product>) => void;
@@ -63,10 +68,14 @@ type Props = {
   recipe: Recipe;
   setRecipe: React.Dispatch<React.SetStateAction<Recipe>>;
   editingRecipeId?: string | null;
+  recipeEditorDirty?: boolean;
   onEditRecipe?: (recipe: Recipe) => void;
+  onConfirmSodium?: (recipe: Recipe) => void;
   onCancelEdit?: () => void;
   onCancelReview?: () => void;
+  onReturnToLibrary?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  recipeResetToken?: number;
   pendingSwitchAction?: { label: string; run: () => void } | null;
   onConfirmSwitch?: () => void;
   onCancelSwitch?: () => void;
@@ -225,6 +234,10 @@ function WorkspaceNotices(
     | "message"
     | "noticeTone"
     | "setMessage"
+    | "onNoticeMouseEnter"
+    | "onNoticeMouseLeave"
+    | "onNoticeFocus"
+    | "onNoticeBlur"
     | "undoMessage"
     | "undoSeconds"
     | "onUndo"
@@ -249,7 +262,14 @@ function WorkspaceNotices(
       {hasToast && (
         <div className="toast-stack">
           {message && (
-            <div className={`notice notice-${tone}`} role={role}>
+            <div
+              className={`notice notice-${tone}`}
+              role={role}
+              onMouseEnter={props.onNoticeMouseEnter}
+              onMouseLeave={props.onNoticeMouseLeave}
+              onFocus={props.onNoticeFocus}
+              onBlur={props.onNoticeBlur}
+            >
               <NoticeIcon tone={tone} />
               <span>{message}</span>
               <Button variant="ghost" size="icon" onClick={() => setMessage("")} aria-label="Cerrar">
@@ -292,15 +312,24 @@ function ActiveTabView(props: Props) {
     case "Perfiles":
       return <Profiles profiles={data.profiles} update={props.updateProfile} />;
     case "Productos":
-      return <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />;
+      return <ProductsPanel products={data.products} product={props.product} setProduct={props.setProduct} query={props.mercadonaInput} setQuery={props.setMercadonaInput} busy={props.mercadonaBusy} lookupError={props.lookupError} onLookup={props.lookupMercadona} onAdd={props.addProduct} onUpdate={props.updateProduct} onDelete={props.deleteProduct} />;
     case "Recetas":
-      return <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} onEditRecipe={props.onEditRecipe} onCancelEdit={props.onCancelEdit} onCancelReview={props.onCancelReview} onDirtyChange={props.onDirtyChange} pendingSwitchAction={props.pendingSwitchAction} onConfirmSwitch={props.onConfirmSwitch} onCancelSwitch={props.onCancelSwitch} onDeleteRecipe={props.onDeleteRecipe} onRestoreUnlinked={props.onRestoreUnlinked} onRestoreIngredient={props.onRestoreIngredient} onRestoreMatching={props.onRestoreMatching} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} onChooseBatch={props.onChooseBatch} retryIngredientSearch={props.retryIngredientSearch} onSearchQuery={props.onSearchQuery} onGoToLibrary={() => props.setTab("Biblioteca")} resetRecipes={props.resetRecipes} />;
+      return <RecipesPanel data={data} recipe={props.recipe} setRecipe={props.setRecipe} editingRecipeId={props.editingRecipeId} recipeEditorDirty={props.recipeEditorDirty} onEditRecipe={props.onEditRecipe} onConfirmSodium={props.onConfirmSodium} onCancelEdit={props.onCancelEdit} onCancelReview={props.onCancelReview} onDirtyChange={props.onDirtyChange} resetToken={props.recipeResetToken} pendingSwitchAction={props.pendingSwitchAction} onConfirmSwitch={props.onConfirmSwitch} onCancelSwitch={props.onCancelSwitch} onDeleteRecipe={props.onDeleteRecipe} onRestoreUnlinked={props.onRestoreUnlinked} onRestoreIngredient={props.onRestoreIngredient} onRestoreMatching={props.onRestoreMatching} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} selectedPage={props.selectedPage} suggestions={props.suggestions} preview={props.preview} setPreview={props.setPreview} openingDocument={props.openingDocument} openDocument={props.openDocument} setMessage={props.setMessage} setPageStatus={props.setPageStatus} reviewDraft={props.reviewDraft} reviewConfirmed={props.reviewConfirmed} setReviewConfirmed={props.setReviewConfirmed} addRecipe={props.addRecipe} updateRecipe={props.updateRecipe} chooseIngredientProduct={props.chooseIngredientProduct} onChooseBatch={props.onChooseBatch} retryIngredientSearch={props.retryIngredientSearch} onSearchQuery={props.onSearchQuery} onGoToLibrary={() => props.setTab("Biblioteca")} onReturnToLibrary={props.onReturnToLibrary} resetRecipes={props.resetRecipes} />;
     case "Menú":
       return <MenuPlanningPanel data={data} ready={props.ready} busy={props.busy} calcStatus={props.calcStatus} calcSeconds={props.calcSeconds} onCancel={props.onCancelGenerate} stale={props.stale} dirty={props.dirty} onGenerate={props.generate} onUpdateOptions={props.updateOptimizationOptions} onUpdateLock={props.updateLock} onDiscardPending={props.discardPendingLocks} onConfirm={props.confirmPlan} onNavigate={props.setTab} />;
     case "Compra":
       return <ShoppingPanel data={data} stale={props.stale} dirty={props.dirty} total={props.total} onCheck={props.checkShoppingItem} onUncheckAll={props.onUncheckAll} onGoToMenu={() => props.setTab("Menú")} onGoToRecipes={() => props.setTab("Recetas")} />;
     case "Biblioteca":
-      return <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} unapproveDocument={props.unapproveDocument} onGoToCatalog={() => props.setTab("Recetas")} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} setPageStatus={props.setPageStatus} />;
+      return (
+        <>
+          <SwitchConfirmBanner
+            pendingSwitchAction={props.pendingSwitchAction}
+            onConfirmSwitch={props.onConfirmSwitch}
+            onCancelSwitch={props.onCancelSwitch}
+          />
+          <Library data={data} review={props.reviewDraft} approveDocument={props.approveDocument} unapproveDocument={props.unapproveDocument} onGoToCatalog={() => props.setTab("Recetas")} importing={props.importing} importProgress={props.importProgress} importJobs={props.importJobs} uploadPdf={props.uploadPdf} selectedDraft={props.selectedDraft} setSelectedDraft={props.setSelectedDraft} setPageStatus={props.setPageStatus} />
+        </>
+      );
   }
 }
 
@@ -320,6 +349,10 @@ export default function DashboardWorkspaceContent(props: Props) {
         message={props.message}
         noticeTone={props.noticeTone}
         setMessage={props.setMessage}
+        onNoticeMouseEnter={props.onNoticeMouseEnter}
+        onNoticeMouseLeave={props.onNoticeMouseLeave}
+        onNoticeFocus={props.onNoticeFocus}
+        onNoticeBlur={props.onNoticeBlur}
         undoMessage={props.undoMessage}
         undoSeconds={props.undoSeconds}
         onUndo={props.onUndo}

@@ -20,8 +20,8 @@
   --color-border: #dce2d6;
   --color-input: #7e8f84;
   --color-ring: #2f624d;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "DM Serif Display", Georgia, serif;
+  --font-sans: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-dm-serif), "DM Serif Display", Georgia, serif;
 }
 
 :root {
@@ -100,6 +100,7 @@
   text-wrap: pretty;
 }
 .google-button {
+  width: 100%;
   min-height: 48px;
   display: flex;
   align-items: center;
@@ -164,7 +165,7 @@
   button {
     cursor: pointer;
   }
-  button:disabled {
+  button:disabled:not([data-slot="button"]) {
     background: #e6eae4;
     color: #4f5f55;
     border: 1px solid #ccd3ca;
@@ -288,12 +289,44 @@ button[aria-busy="true"] {
 .side-bottom span {
   color: #8f3124;
 }
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 12px;
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--green);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 0.15s ease-out;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 12px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.main-column {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
 .main {
   min-width: 0;
   flex: 1;
 }
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   height: 58px;
+  background: var(--cream);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -1067,10 +1100,16 @@ footer span {
   .bottom-banner {
     margin-top: 16px;
   }
+  .shell:has(.shopping-mobile-bar) {
+    --mobile-bar-offset: 84px;
+  }
+  .shell:has(.shopping-mobile-bar[data-expanded="true"]) {
+    --mobile-bar-offset: 148px;
+  }
   .toast-stack {
     left: 12px;
     right: 12px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    bottom: calc(76px + var(--mobile-bar-offset, 0px) + env(safe-area-inset-bottom));
     align-items: stretch;
     max-width: none;
   }
@@ -1327,11 +1366,14 @@ footer span {
 }
 .wellness-hero {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   background: #eff4e9;
   border-radius: 14px;
   min-height: 375px;
   overflow: hidden;
-  padding: 55px 48px 65px;
+  padding: 48px 48px 24px;
 }
 .wellness-hero-copy {
   position: relative;
@@ -1399,10 +1441,10 @@ footer span {
   object-position: center;
 }
 .wellness-hero-bottom {
-  position: absolute;
-  bottom: 20px;
-  left: 48px;
-  right: calc(40% + 24px);
+  position: relative;
+  z-index: 1;
+  max-width: 58%;
+  margin-top: 32px;
   display: flex;
   flex-wrap: wrap;
   gap: 14px 24px;
@@ -1578,7 +1620,7 @@ footer span {
     max-width: 65%;
   }
   .wellness-hero-bottom {
-    right: calc(34% + 24px);
+    max-width: 64%;
   }
 }
 @media (max-width: 650px) {
@@ -1602,6 +1644,7 @@ footer span {
   }
   .wellness-hero-bottom {
     position: static;
+    max-width: 100%;
     margin-top: 18px;
     gap: 12px;
     flex-wrap: wrap;
@@ -1642,7 +1685,7 @@ footer span {
   color: #263d31;
 }
 .storage-screen h1 {
-  font-size: 40px;
+  font-size: clamp(28px, 7vw, 40px);
 }
 .storage-screen p {
   line-height: 1.7;
@@ -1908,6 +1951,16 @@ footer span {
   gap: 16px;
   flex-wrap: wrap;
 }
+@media (max-width: 900px) {
+  .recipe-card-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .recipe-card-head .rating {
+    margin-left: 0;
+  }
+}
 .recipe-title-row {
   display: flex;
   align-items: center;
@@ -2067,10 +2120,13 @@ footer span {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
+  align-items: flex-end;
   margin-top: 6px;
   font-size: 12px;
   color: var(--muted);
+}
+.salt-helper .field {
+  margin-bottom: 0;
 }
 .salt-helper input {
   width: 84px;
@@ -2078,6 +2134,10 @@ footer span {
 }
 
 .bottom-nav {
+  display: none;
+}
+
+.shopping-mobile-bar {
   display: none;
 }
 
@@ -2121,10 +2181,14 @@ footer span {
     background: #eef4ec;
     border-radius: 8px;
   }
+  .draft-list {
+    max-height: none;
+    overflow: visible;
+  }
   .bottom-nav .nav-count {
     position: absolute;
-    top: 4px;
-    right: calc(50% - 22px);
+    top: 2px;
+    right: calc(50% - 24px);
     margin-left: 0;
     min-width: 18px;
     height: 18px;
@@ -2171,7 +2235,7 @@ footer span {
     margin: 0 0 8px;
   }
   .shopping-mobile-content {
-    padding-bottom: 132px;
+    padding-bottom: 148px;
   }
   .shopping-desktop-toolbar {
     display: none;
@@ -2180,7 +2244,7 @@ footer span {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(60px + env(safe-area-inset-bottom));
+    bottom: calc(61px + env(safe-area-inset-bottom));
     z-index: 35;
     display: flex;
     flex-direction: column;
@@ -2190,19 +2254,6 @@ footer span {
     border-top: 1px solid var(--control-border);
     box-shadow: 0 -4px 16px rgba(38, 59, 50, 0.08);
   }
-  .shopping-undo-bar {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: calc(122px + env(safe-area-inset-bottom));
-    z-index: 38;
-    margin-bottom: 0;
-    box-shadow: 0 6px 20px rgba(38, 59, 50, 0.14);
-  }
-}
-
-.shopping-mobile-bar {
-  display: none;
 }
 
 .meal-recipe-title {
@@ -2218,6 +2269,9 @@ footer span {
   flex-direction: column;
   gap: 8px;
   margin-top: 16px;
+}
+.aisle-group .list {
+  margin-top: 0;
 }
 .aisle-heading {
   display: flex;

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { Ingredient, Recipe } from "../lib/types";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
@@ -35,6 +35,7 @@ function applyNutritionPatch(recipe: Recipe, suggestions: Suggestions): Partial<
   if (fat !== undefined) patch.fat = fat;
   if (sodiumMg !== undefined) {
     patch.sodiumMg = sodiumMg;
+    patch.sodiumEstimated = true;
     patch.nutritionExtrasSource = "Estimado desde sugerencia del PDF";
   }
   return patch;
@@ -98,7 +99,12 @@ function NutrientSuggestion({ value, keyName, label, unit, disabled, setRecipe }
 }) {
   const applyValue = () => setRecipe((recipe) => (
     keyName === "sodiumMg"
-      ? { ...recipe, sodiumMg: value, nutritionExtrasSource: "Estimado desde sugerencia del PDF" }
+      ? {
+          ...recipe,
+          sodiumMg: value,
+          sodiumEstimated: true,
+          nutritionExtrasSource: "Estimado desde sugerencia del PDF",
+        }
       : { ...recipe, [keyName]: value }
   ));
   return (
@@ -117,7 +123,7 @@ function SuggestedNutrition({ suggestions, setRecipe }: Props) {
     ["protein", "Proteínas", "g"],
     ["carbs", "Carbohidratos", "g"],
     ["fat", "Grasas", "g"],
-    ["sodiumMg", "Sodio", "mg"],
+    ["sodiumMg", "Sodio (estimado)", "mg"],
   ] as const, []);
   const hasValues = Object.keys(suggestions.nutrition).length > 0 || suggestions.ambiguous.length > 0;
   if (!hasValues) return null;
@@ -160,16 +166,49 @@ function SuggestedNutrition({ suggestions, setRecipe }: Props) {
   );
 }
 
-export default function RecipeSuggestions({ suggestions, setRecipe }: Props) {
-  const hasSuggestions = Boolean(
-    suggestions.title ||
-    suggestions.ingredients.length ||
-    suggestions.preparation ||
-    Object.keys(suggestions.nutrition).length ||
+function hasAnySuggestions(suggestions: Suggestions) {
+  return [
+    suggestions.title,
+    suggestions.ingredients.length,
+    suggestions.preparation,
+    Object.keys(suggestions.nutrition).length,
     suggestions.ambiguous.length,
+  ].some(Boolean);
+}
+
+function AppliedUndoBanner({
+  show,
+  onUndo,
+}: {
+  show: boolean;
+  onUndo: () => void;
+}) {
+  if (!show) return null;
+  return (
+    <Alert role="status" className="items-center justify-between gap-2 py-2">
+      <AlertDescription>Valores detectados aplicados.</AlertDescription>
+      <Button type="button" size="sm" variant="ghost" onClick={onUndo}>
+        Deshacer
+      </Button>
+    </Alert>
   );
-  if (!hasSuggestions) return null;
+}
+
+export default function RecipeSuggestions({ suggestions, setRecipe }: Props) {
+  const [previousRecipe, setPreviousRecipe] = useState<Recipe | null>(null);
+  if (!hasAnySuggestions(suggestions)) return null;
   const showApplyAll = canApplyAll(suggestions);
+  const handleApplyAll = () => {
+    setRecipe((recipe) => {
+      setPreviousRecipe(recipe);
+      return applyAllSuggestions(recipe, suggestions);
+    });
+  };
+  const handleUndoApplyAll = () => {
+    if (!previousRecipe) return;
+    setRecipe(previousRecipe);
+    setPreviousRecipe(null);
+  };
   return (
     <Card className="mb-4">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -179,13 +218,14 @@ export default function RecipeSuggestions({ suggestions, setRecipe }: Props) {
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => setRecipe((recipe) => applyAllSuggestions(recipe, suggestions))}
+            onClick={handleApplyAll}
           >
             Usar todos los valores
           </Button>
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <AppliedUndoBanner show={Boolean(previousRecipe)} onUndo={handleUndoApplyAll} />
         <p className="help">
           Son sugerencias del texto de una página, no datos verificados. Elegid solo los valores que correspondan a esta receta y a una ración. Comprobad cantidades y pasos en el original.
         </p>

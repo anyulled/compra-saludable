@@ -143,7 +143,7 @@ test("los nutrientes distinguen entre cero revisado y dato desconocido, y clasif
   fireEvent.click(screen.getByRole("checkbox", { name: "Legumbres" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Pescado" }));
   assert.deepEqual(patches, [
-    { fiberG: 0 }, { fiberG: undefined }, { nutritionExtrasSource: "Recetario" },
+    { fiberG: 0 }, { fiberG: undefined }, { nutritionExtrasSource: "Recetario", sodiumEstimated: false },
     { foodGroups: ["pescado", "legumbres"] }, { foodGroups: [] },
   ]);
 });
@@ -243,8 +243,12 @@ test("los perfiles omiten las preguntas respondidas y aplican la propuesta con a
   assert.equal(calls[0][1].medicationRisk, "no");
   assert.equal(calls[0][1].otherSafety, "no");
   assert.ok(calls[0][1].calories > 0);
-  fireEvent.change(screen.getAllByLabelText("Peso (kg)")[0], { target: { value: "98" } });
-  fireEvent.change(screen.getAllByLabelText("Energía (kcal/día)")[0], { target: { value: "1900" } });
+  const weightInput = screen.getAllByLabelText("Peso (kg)")[0];
+  fireEvent.change(weightInput, { target: { value: "98" } });
+  fireEvent.blur(weightInput);
+  const kcalInput = screen.getAllByLabelText("Energía (kcal/día)")[0];
+  fireEvent.change(kcalInput, { target: { value: "1900" } });
+  fireEvent.blur(kcalInput);
   fireEvent.change(screen.getAllByLabelText("Mínimo fibra (g/día)")[0], { target: { value: "25" } });
   fireEvent.change(screen.getAllByLabelText("Referencia de vitamina D (µg/día; opcional)")[0], { target: { value: "20" } });
   fireEvent.click(screen.getAllByRole("button", { name: "Usar referencia EFSA de 15 µg" })[0]);
@@ -323,8 +327,12 @@ test("dashboard carga el hogar y guarda un producto añadido manualmente", async
     await waitFor(() => assert.equal(stored.recipes[4].ingredients[0].productId, "mercadona-1"), { timeout: 3000 });
     assert.equal(stored.recipes[4].ingredients[0].amount, 100);
     const addedRecipe = screen.getByText("Plato casero").closest(".list-row");
-    fireEvent.change(within(addedRecipe).getByLabelText("Sodio por ración (mg; vacío si se desconoce)"), { target: { value: "90" } });
-    fireEvent.change(within(addedRecipe).getByLabelText("Vitamina D por ración (µg; vacío si se desconoce)"), { target: { value: "1.5" } });
+    const sodiumEdit = within(addedRecipe).getByLabelText("Sodio por ración (mg; vacío si se desconoce)");
+    fireEvent.change(sodiumEdit, { target: { value: "90" } });
+    fireEvent.blur(sodiumEdit);
+    const vitDEdit = within(addedRecipe).getByLabelText("Vitamina D por ración (µg; vacío si se desconoce)");
+    fireEvent.change(vitDEdit, { target: { value: "1.5" } });
+    fireEvent.blur(vitDEdit);
     fireEvent.change(within(addedRecipe).getByLabelText("Fuente de vitamina D"), { target: { value: "Etiqueta" } });
     fireEvent.change(within(addedRecipe).getByLabelText("Preferencia"), { target: { value: "5" } });
     await waitFor(() => assert.equal(stored.recipes[4].rating, 5), { timeout: 3000 });
@@ -372,7 +380,8 @@ test("reintenta la búsqueda de un ingrediente y permite asociar una alternativa
     render(React.createElement(Dashboard, { email: "user@example.com", householdId }));
     await screen.findByText(/Vuestra mesa,/);
     fireEvent.click(screen.getAllByRole("button", { name: /^Recetas/ })[0]);
-    fireEvent.click(screen.getByRole("button", { name: "Volver a buscar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resolver pendientes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
     assert.ok(await screen.findByText(/Se encontraron 2 alternativas/));
     fireEvent.click(screen.getByRole("button", { name: /Garbanzos cocidos/ }));
     assert.ok(await screen.findByText(/Producto Garbanzos cocidos asociado/));
@@ -938,7 +947,7 @@ test("soporta importación no bloqueante, edición/borrado individual, vitamina 
   }));
   assert.equal(screen.queryAllByLabelText(/Mínimo vitamina d/i).length, 0);
   assert.equal(screen.getAllByLabelText("Mínimo estricto de vitamina D (µg/día)").length, 2);
-  assert.ok(screen.getByRole("alert"));
+  assert.ok(screen.getByText(/La generación del menú está bloqueada/));
   fireEvent.click(screen.getByRole("button", { name: "Borrar restricciones" }));
   fireEvent.click(screen.getByRole("button", { name: "Sí, borrar" }));
   assert.deepEqual(profileUpdates[0], [0, { restrictions: "" }]);

@@ -147,7 +147,7 @@ test("ShoppingPanel groups by aisle, warns on unlinked ingredients, undoes hideC
   const tomatoRow = screen.getByText("Tomate pera").closest("label");
   fireEvent.click(within(tomatoRow).getByRole("checkbox"));
   assert.deepEqual(checks[0], ["s1", true]);
-  fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Deshacer" })[0]);
   assert.deepEqual(checks[1], ["s1", false]);
 
   fireEvent.click(screen.getByRole("button", { name: "Desmarcar todos" }));
@@ -214,6 +214,7 @@ test("WellnessHome reflects stale menu state and OptimizationSettings validates 
   fireEvent.change(repInput, { target: { value: "20" } });
   assert.ok(screen.getByRole("alert"));
   fireEvent.click(screen.getByRole("button", { name: "Restablecer preferencias" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, restablecer" }));
   assert.deepEqual(updated.at(-1), { startDate: undefined, maxRecipeRepetitions: undefined, categoryMinimums: {} });
 });
 
@@ -353,9 +354,9 @@ test("ShoppingPanel supports LIFO multi-item undo when hideChecked is active", (
   fireEvent.click(within(screen.getByText("Tomate pera").closest("label")).getByRole("checkbox"));
   fireEvent.click(within(screen.getByText("Pollo pechuga").closest("label")).getByRole("checkbox"));
   assert.ok(screen.getByText(/¡Todo tachado!/));
-  fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Deshacer" })[0]);
   assert.ok(screen.getByText("Pollo pechuga"));
-  fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Deshacer" })[0]);
   assert.ok(screen.getByText("Tomate pera"));
 });
 
@@ -554,6 +555,7 @@ test("non-PDF drop shows warning, accent-insensitive search works in Recetas/Pro
   assert.equal(kcal.value, "2000");
   assert.ok(screen.getByText(/Valor restaurado/));
   fireEvent.change(kcal, { target: { value: "1950" } });
+  fireEvent.blur(kcal);
   assert.ok(screen.getByText(/Origen actualizado a «Introducidos por vosotros»/));
 });
 

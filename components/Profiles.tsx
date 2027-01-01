@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Users } from "lucide-react";
 import { profileObjectivesComplete } from "../lib/dashboard-state.mjs";
-import { formatNum, profileDisplayName } from "../lib/format.mjs";
+import { formatNum, pluralEs, profileDisplayName } from "../lib/format.mjs";
 import {
   estimateProfile,
   macroCheck,
@@ -16,6 +16,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
+import { Select } from "./ui/select";
 
 function Field({
   label,
@@ -32,6 +33,22 @@ function Field({
   );
 }
 
+function formatProfileNumber(num: number, allowZero: boolean) {
+  if (allowZero) return Number.isFinite(num) ? String(num) : "";
+  return num ? String(num) : "";
+}
+
+function flushProfileNumber(raw: string, currentValue: number, onChange: (v: number) => void) {
+  const parsed = Number(raw);
+  const next = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  if (next !== currentValue) onChange(next);
+}
+
+function flushPositiveMacro(raw: string, currentValue: number, onCommit: (v: number) => void) {
+  const parsed = parsePositiveMacroInput(raw);
+  if (parsed !== null && parsed !== currentValue) onCommit(parsed);
+}
+
 function NumberField({
   label,
   value,
@@ -45,15 +62,57 @@ function NumberField({
   step?: string;
   allowZero?: boolean;
 }) {
-  const displayValue = allowZero ? (Number.isFinite(value) ? value : "") : value || "";
+  const [draft, setDraft] = useState(() => formatProfileNumber(value, allowZero));
+  const [lastSynced, setLastSynced] = useState(value);
+  const timerRef = useRef<number | null>(null);
+  const latestRef = useRef({ draft, value, onChange });
+  latestRef.current = { draft, value, onChange };
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(formatProfileNumber(value, allowZero));
+  }
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => () => {
+    if (timerRef.current === null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+    flushProfileNumber(latestRef.current.draft, latestRef.current.value, latestRef.current.onChange);
+  }, []);
+  const commit = (raw: string) => {
+    clearTimer();
+    const parsed = Number(raw);
+    const next = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    if (next !== value) onChange(next);
+  };
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      commit(raw);
+    }, 500);
+  };
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit(draft);
+    }
+  };
   return (
     <Field label={label}>
       <Input
         type="number"
         min="0"
         step={step}
-        value={displayValue}
-        onChange={(e) => onChange(Number(e.target.value) || 0)}
+        value={draft}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={() => commit(draft)}
+        onKeyDown={handleKeyDown}
       />
     </Field>
   );
@@ -111,14 +170,14 @@ function SafetySelect({
   return (
     <div className="flex flex-col gap-1">
       <Field label={label}>
-        <select
+        <Select
           value={value}
           onChange={(e) => onChange(e.target.value as "yes" | "no" | "unknown")}
         >
           <option value="unknown">No lo sé</option>
           <option value="no">No</option>
           <option value="yes">Sí</option>
-        </select>
+        </Select>
       </Field>
       {example && <span className="help">{example}</span>}
     </div>
@@ -153,17 +212,21 @@ function LegacySafetyQuestions({
   );
 }
 
-function GoalProposal({ profile, index, update }: {
+function GoalProposal({ profile, index, update, onApplied }: {
   profile: Profile;
   index: number;
   update: (index: number, patch: Partial<Profile>) => void;
+  onApplied?: () => void;
 }) {
   const [appliedBasis, setAppliedBasis] = useState<string | null>(null);
   const safeProfile = profileWithSafetyDefaults(profile);
   const basis = recommendationBasis(safeProfile);
   const recommendation = recommendGoals(safeProfile);
   const proposal = recommendation.proposal;
-  const showApplied = appliedBasis !== null && appliedBasis === basis;
+  const showApplied =
+    profile.objectiveSource === "suggested" &&
+    appliedBasis !== null &&
+    appliedBasis === basis;
   return (
     <>
       <LegacySafetyQuestions profile={profile} index={index} update={update} />
@@ -178,6 +241,7 @@ function GoalProposal({ profile, index, update }: {
               size="sm"
               onClick={() => {
                 setAppliedBasis(basis);
+                onApplied?.();
                 update(index, {
                   calories: proposal.calories,
                   protein: proposal.protein,
@@ -220,21 +284,51 @@ function MacroTargetField({
   const [draft, setDraft] = useState(value > 0 ? String(value) : "");
   const [lastSynced, setLastSynced] = useState(value);
   const [notice, setNotice] = useState("");
+  const timerRef = useRef<number | null>(null);
+  const latestRef = useRef({ draft, value, onCommit });
+  latestRef.current = { draft, value, onCommit };
   if (value !== lastSynced) {
     setLastSynced(value);
     setDraft(value > 0 ? String(value) : "");
     setNotice("");
   }
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => () => {
+    if (timerRef.current === null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+    flushPositiveMacro(latestRef.current.draft, latestRef.current.value, latestRef.current.onCommit);
+  }, []);
+  const commit = (raw: string, restoreOnInvalid: boolean) => {
+    clearTimer();
+    const parsed = parsePositiveMacroInput(raw);
+    if (parsed !== null) {
+      if (parsed !== value) onCommit(parsed);
+      return;
+    }
+    if (restoreOnInvalid && value > 0) {
+      setDraft(String(value));
+      setNotice("Valor restaurado; debe ser mayor que 0.");
+    }
+  };
   const handleChange = (raw: string) => {
     setDraft(raw);
     setNotice("");
-    const parsed = parsePositiveMacroInput(raw);
-    if (parsed !== null) onCommit(parsed);
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      commit(raw, false);
+    }, 500);
   };
-  const handleBlur = () => {
-    if (parsePositiveMacroInput(draft) === null && value > 0) {
-      setDraft(String(value));
-      setNotice("Valor restaurado; debe ser mayor que 0.");
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit(draft, true);
     }
   };
   return (
@@ -245,7 +339,8 @@ function MacroTargetField({
         step="1"
         value={draft}
         onChange={(e) => handleChange(e.target.value)}
-        onBlur={handleBlur}
+        onBlur={() => commit(draft, true)}
+        onKeyDown={handleKeyDown}
       />
       {notice && <span className="help" role="status">{notice}</span>}
     </Field>
@@ -303,18 +398,6 @@ function parseNonNegativeGoal(raw: string): { ok: boolean; value: number | undef
   return { ok: true, value, negative: false };
 }
 
-function updateNutritionGoal(
-  profile: Profile,
-  index: number,
-  goal: keyof NutritionGoals,
-  raw: string,
-  update: (index: number, patch: Partial<Profile>) => void,
-) {
-  const parsed = parseNonNegativeGoal(raw);
-  if (!parsed.ok) return;
-  update(index, { nutritionGoals: { ...profile.nutritionGoals, [goal]: parsed.value } });
-}
-
 function VitaminDReferenceControl({
   profile,
   index,
@@ -324,10 +407,19 @@ function VitaminDReferenceControl({
   index: number;
   update: (index: number, patch: Partial<Profile>) => void;
 }) {
+  const syncedText = profile.vitaminDGoalMcg ?? "";
+  const [draft, setDraft] = useState(String(syncedText));
+  const [lastSynced, setLastSynced] = useState(profile.vitaminDGoalMcg);
   const [error, setError] = useState("");
+  if (profile.vitaminDGoalMcg !== lastSynced) {
+    setLastSynced(profile.vitaminDGoalMcg);
+    setDraft(profile.vitaminDGoalMcg === undefined ? "" : String(profile.vitaminDGoalMcg));
+    setError("");
+  }
   const isEfsaApplied = profile.vitaminDGoalMcg === 15;
 
   const handleReferenceChange = (raw: string) => {
+    setDraft(raw);
     const parsed = parseNonNegativeGoal(raw);
     if (parsed.negative) {
       setError("La referencia de vitamina D no puede ser negativa.");
@@ -335,6 +427,13 @@ function VitaminDReferenceControl({
     }
     setError("");
     if (parsed.ok) update(index, { vitaminDGoalMcg: parsed.value });
+  };
+  const handleBlur = () => {
+    const parsed = parseNonNegativeGoal(draft);
+    if (!parsed.ok) {
+      setDraft(profile.vitaminDGoalMcg === undefined ? "" : String(profile.vitaminDGoalMcg));
+      setError("");
+    }
   };
 
   return (
@@ -345,8 +444,9 @@ function VitaminDReferenceControl({
           min="0"
           step="0.1"
           aria-invalid={error ? true : undefined}
-          value={profile.vitaminDGoalMcg ?? ""}
+          value={draft}
           onChange={(e) => handleReferenceChange(e.target.value)}
+          onBlur={handleBlur}
         />
       </Field>
       {error && <span className="field-error" role="alert">{error}</span>}
@@ -380,14 +480,14 @@ function RestrictionsAlert({
   const [confirming, setConfirming] = useState(false);
   if (!profile.restrictions?.trim()) return null;
   return (
-    <Alert variant="warning" role="alert" className="my-3 flex-wrap items-center justify-between">
+    <Alert variant="warning" className="my-3 flex-wrap items-center justify-between">
       <AlertTriangle size={16} aria-hidden="true" />
       <AlertDescription>
         La generación del menú está bloqueada mientras haya alergias o restricciones escritas ({profile.restrictions.trim()}).
       </AlertDescription>
       {confirming ? (
         <span className="confirm-inline">
-          <span>¿Seguro?</span>
+          <span>¿Seguros?</span>
           <Button
             variant="destructiveOutline"
             size="sm"
@@ -419,6 +519,66 @@ function RestrictionsAlert({
   );
 }
 
+function OptionalNutritionGoalField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number | undefined;
+  onCommit: (next: number | undefined) => void;
+}) {
+  const formatted = value === undefined ? "" : String(value);
+  const [draft, setDraft] = useState(formatted);
+  const [lastSynced, setLastSynced] = useState(value);
+  const [error, setError] = useState("");
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(value === undefined ? "" : String(value));
+    setError("");
+  }
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const parsed = parseNonNegativeGoal(raw);
+    if (parsed.negative) {
+      setError("El límite no puede ser negativo.");
+      return;
+    }
+    setError("");
+    if (parsed.ok) onCommit(parsed.value);
+  };
+  const handleBlur = () => {
+    if (parseNonNegativeGoal(draft).ok) return;
+    setDraft(value === undefined ? "" : String(value));
+    setError("");
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <Field label={label}>
+        <Input
+          type="number"
+          min="0"
+          step="0.1"
+          aria-invalid={error ? true : undefined}
+          value={draft}
+          onChange={(e) => handleChange(e.target.value)}
+          onBlur={handleBlur}
+        />
+      </Field>
+      {error && <span className="field-error" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function countActiveAdvancedRules(profile: Profile) {
+  const goalCount = Object.values(profile.nutritionGoals || {}).filter(
+    (value) => typeof value === "number" && Number.isFinite(value),
+  ).length;
+  const refCount = profile.vitaminDGoalMcg !== undefined ? 1 : 0;
+  const restrictionCount = profile.restrictions?.trim() ? 1 : 0;
+  return goalCount + refCount + restrictionCount;
+}
+
 function AdvancedNutritionSection({
   profile,
   index,
@@ -428,11 +588,22 @@ function AdvancedNutritionSection({
   index: number;
   update: (index: number, patch: Partial<Profile>) => void;
 }) {
+  const activeRules = countActiveAdvancedRules(profile);
+  const hasRestrictions = Boolean(profile.restrictions?.trim());
   return (
     <>
       <RestrictionsAlert profile={profile} index={index} update={update} />
       <details className="disclosure-section">
-        <summary>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</summary>
+        <summary>
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>Opciones nutricionales avanzadas (vitamina D, fibra, alergias)</span>
+            {activeRules > 0 && (
+              <Badge variant={hasRestrictions ? "warning" : "secondary"}>
+                {pluralEs(activeRules, "regla activa", "reglas activas")}
+              </Badge>
+            )}
+          </span>
+        </summary>
         <div className="disclosure-body">
           <div className="subheading">VITAMINA D · REFERENCIA EDITABLE</div>
           <p className="help">
@@ -450,17 +621,13 @@ function AdvancedNutritionSection({
             </a>
           </p>
           <VitaminDReferenceControl profile={profile} index={index} update={update} />
-          <Field label="Mínimo estricto de vitamina D (µg/día)">
-            <Input
-              type="number"
-              min="0"
-              step="0.1"
-              value={profile.nutritionGoals?.vitaminDMinMcg ?? ""}
-              onChange={(e) =>
-                updateNutritionGoal(profile, index, "vitaminDMinMcg", e.target.value, update)
-              }
-            />
-          </Field>
+          <OptionalNutritionGoalField
+            label="Mínimo estricto de vitamina D (µg/día)"
+            value={profile.nutritionGoals?.vitaminDMinMcg}
+            onCommit={(next) =>
+              update(index, { nutritionGoals: { ...profile.nutritionGoals, vitaminDMinMcg: next } })
+            }
+          />
           <p className="help">
             La referencia es informativa, mientras que el mínimo se aplica de
             forma estricta cada día (y detiene la planificación si faltan datos de
@@ -482,20 +649,14 @@ function AdvancedNutritionSection({
               .map((n) => {
                 const goal = n.goal as keyof NutritionGoals;
                 return (
-                  <Field
-                    label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
+                  <OptionalNutritionGoalField
                     key={n.goal}
-                  >
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      value={profile.nutritionGoals?.[goal] ?? ""}
-                      onChange={(e) =>
-                        updateNutritionGoal(profile, index, goal, e.target.value, update)
-                      }
-                    />
-                  </Field>
+                    label={`${n.direction === "min" ? "Mínimo" : "Máximo"} ${n.label.toLowerCase()} (${n.unit}/día)`}
+                    value={profile.nutritionGoals?.[goal]}
+                    onCommit={(next) =>
+                      update(index, { nutritionGoals: { ...profile.nutritionGoals, [goal]: next } })
+                    }
+                  />
                 );
               })}
           </div>
@@ -523,12 +684,14 @@ function BiometricFields({
   estimate,
   update,
   proposalRef,
+  onProposalApplied,
 }: {
   profile: Profile;
   index: number;
   estimate: ReturnType<typeof estimateProfile>;
   update: (index: number, patch: Partial<Profile>) => void;
   proposalRef?: React.RefObject<HTMLDivElement | null>;
+  onProposalApplied?: () => void;
 }) {
   return (
     <>
@@ -556,19 +719,19 @@ function BiometricFields({
           onChange={(v) => update(index, { weight: v })}
         />
         <Field label="Sexo biológico (fórmula Mifflin-St Jeor)">
-          <select
+          <Select
             value={profile.sex}
             onChange={(e) =>
               update(index, { sex: e.target.value as Profile["sex"] })
             }
           >
             <option value="">Seleccionad</option>
-            <option value="female">Femenina</option>
-            <option value="male">Masculina</option>
-          </select>
+            <option value="female">Femenino</option>
+            <option value="male">Masculino</option>
+          </Select>
         </Field>
         <Field label="Actividad habitual">
-          <select
+          <Select
             value={profile.activity}
             onChange={(e) =>
               update(index, { activity: Number(e.target.value) })
@@ -579,7 +742,7 @@ function BiometricFields({
             <option value="1.375">Ligera</option>
             <option value="1.55">Moderada</option>
             <option value="1.725">Alta</option>
-          </select>
+          </Select>
         </Field>
       </div>
       <p className="help">
@@ -590,7 +753,7 @@ function BiometricFields({
       <EstimateSummary estimate={estimate} />
       <div ref={proposalRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
         <div className="subheading">PROPUESTA PARA BAJAR DE PESO</div>
-        <GoalProposal profile={profile} index={index} update={update} />
+        <GoalProposal profile={profile} index={index} update={update} onApplied={onProposalApplied} />
       </div>
     </>
   );
@@ -610,7 +773,14 @@ function ProfileCard({
   const profileLabel = profileDisplayName(profile, index);
   const complete = profileObjectivesComplete(profile);
   const [biometricsOpen, setBiometricsOpen] = useState(!complete);
-  const [professionalEdited, setProfessionalEdited] = useState(false);
+  const [previousOriginSnapshot, setPreviousOriginSnapshot] = useState<{
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    objectiveSource: Profile["objectiveSource"];
+    recommendationBasis?: string;
+  } | null>(null);
   const proposalRef = useRef<HTMLDivElement | null>(null);
   const openAndFocusProposal = () => {
     setBiometricsOpen(true);
@@ -620,7 +790,19 @@ function ProfileCard({
     });
   };
   const commitMacroField = (field: "calories" | "protein" | "carbs" | "fat", value: number) => {
-    if (profile.objectiveSource === "professional") setProfessionalEdited(true);
+    if (
+      !previousOriginSnapshot &&
+      (profile.objectiveSource === "professional" || profile.objectiveSource === "suggested")
+    ) {
+      setPreviousOriginSnapshot({
+        calories: profile.calories,
+        protein: profile.protein,
+        carbs: profile.carbs,
+        fat: profile.fat,
+        objectiveSource: profile.objectiveSource,
+        recommendationBasis: profile.recommendationBasis,
+      });
+    }
     update(index, {
       [field]: value,
       objectiveSource: "personal",
@@ -660,6 +842,7 @@ function ProfileCard({
                 estimate={estimate}
                 update={update}
                 proposalRef={proposalRef}
+                onProposalApplied={() => setPreviousOriginSnapshot(null)}
               />
             </div>
           </details>
@@ -675,10 +858,10 @@ function ProfileCard({
             <MacroTargetField label="Grasas (g/día)" value={profile.fat} onCommit={(v) => commitMacroField("fat", v)} />
           </div>
           <Field label="Origen de los objetivos">
-            <select
+            <Select
               value={profile.objectiveSource || ""}
               onChange={(e) => {
-                setProfessionalEdited(false);
+                setPreviousOriginSnapshot(null);
                 update(index, {
                   objectiveSource: e.target
                     .value as Profile["objectiveSource"],
@@ -693,10 +876,22 @@ function ProfileCard({
               <option value="suggested">
                 Propuesta de la app confirmada
               </option>
-            </select>
-            {professionalEdited && (
+            </Select>
+            {previousOriginSnapshot && (
               <span className="help" role="status">
                 Origen actualizado a «Introducidos por vosotros» al editar.
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 ml-1.5"
+                  onClick={() => {
+                    update(index, previousOriginSnapshot);
+                    setPreviousOriginSnapshot(null);
+                  }}
+                >
+                  Deshacer
+                </Button>
               </span>
             )}
           </Field>
