@@ -15,11 +15,12 @@ import { Alert, AlertDescription } from "./ui/alert";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
+import { hasRequiredNutrients } from "./MenuReview";
 import { profileObjectivesComplete } from "../lib/dashboard-state.mjs";
 import { formatEur, pluralEs } from "../lib/format.mjs";
 import type { State } from "../lib/types";
 
-type Destination = "Perfiles" | "Recetas" | "Menú" | "Biblioteca" | "Compra";
+type Destination = "Perfiles" | "Productos" | "Recetas" | "Menú" | "Biblioteca" | "Compra";
 type Props = {
   navigate: (destination: Destination) => void;
   data?: State;
@@ -67,8 +68,9 @@ const evidence = [
 ];
 
 function readyRecipesCount(data?: State) {
-  return (data?.recipes ?? []).filter(
-    (recipe) => recipe.approved && Number.isFinite(recipe.sodiumMg),
+  if (!data) return 0;
+  return data.recipes.filter(
+    (recipe) => recipe.approved && hasRequiredNutrients(data, recipe),
   ).length;
 }
 
@@ -135,10 +137,13 @@ function planStatusTitle(planCount: number, needsRecalc: boolean) {
 }
 
 function recipeCardCopy(readyCount: number, totalCount: number) {
+  const pendingCount = Math.max(0, totalCount - readyCount);
   if (readyCount > 0) {
     return {
       title: pluralEs(readyCount, "receta lista", "recetas listas"),
-      description: "Ya podéis armar un menú con vuestras recetas.",
+      description: pendingCount > 0
+        ? `${pluralEs(pendingCount, "receta guardada", "recetas guardadas")} aún necesitan aprobación o datos.`
+        : "Ya podéis armar un menú con vuestras recetas.",
     };
   }
   if (totalCount > 0) {
@@ -151,6 +156,27 @@ function recipeCardCopy(readyCount: number, totalCount: number) {
     title: "Sin recetas aún",
     description: "Añadid o importad recetas para empezar.",
   };
+}
+
+function planStatusDescription(
+  planCount: number,
+  uniqueRecipes: number,
+  planTotal: number,
+  needsRecalc: boolean,
+  readyToGenerate: boolean,
+) {
+  if (planCount > 0) {
+    const suffix = needsRecalc ? " (plan anterior)" : "";
+    return `${pluralEs(uniqueRecipes, "receta distinta", "recetas distintas")} · ${formatEur(planTotal)} estimados${suffix}.`;
+  }
+  return readyToGenerate
+    ? "Generad 14 días de comidas en un clic."
+    : "Completad primero perfiles y recetas listas.";
+}
+
+function planStatusCtaLabel(planCount: number, needsRecalc: boolean) {
+  if (planCount === 0) return "Generar menú";
+  return needsRecalc ? "Revisar y recalcular" : "Explorar el menú";
 }
 
 function ReadinessStrip({
@@ -174,9 +200,8 @@ function ReadinessStrip({
   const planCount = plan.length;
   const uniqueRecipes = new Set(plan.map((item) => item.recipeId)).size;
   const planTotal = (data?.shopping ?? []).reduce((sum, item) => sum + item.price * item.packages, 0);
-  const planDescription = planCount > 0
-    ? `${pluralEs(uniqueRecipes, "receta distinta", "recetas distintas")} · ${formatEur(planTotal)} estimados.`
-    : "Generad 14 días de comidas en un clic.";
+  const readyToGenerate = profilesReady && !hasRestrictions && readyCount > 0;
+  const planDescription = planStatusDescription(planCount, uniqueRecipes, planTotal, needsRecalc, readyToGenerate);
   return (
     <section className="status-grid" aria-label="Resumen de vuestra mesa">
       <h2 className="sr-only">Resumen de vuestra mesa</h2>
@@ -187,6 +212,9 @@ function ReadinessStrip({
         <p>{profileCopy.description}</p>
         <Button variant="secondary" onClick={() => navigate("Perfiles")}>
           Revisar perfiles <ArrowRight size={14} />
+        </Button>
+        <Button variant="link" size="sm" className="self-start px-0 mt-1" onClick={() => navigate("Productos")}>
+          Ver despensa y existencias
         </Button>
       </Card>
       <Card className="status-card">
@@ -204,7 +232,7 @@ function ReadinessStrip({
         <h3>{planStatusTitle(planCount, needsRecalc)}</h3>
         <p>{planDescription}</p>
         <Button variant="secondary" onClick={() => navigate("Menú")}>
-          {planCount === 0 ? "Generar menú" : "Explorar el menú"} <ArrowRight size={14} />
+          {planStatusCtaLabel(planCount, needsRecalc)} <ArrowRight size={14} />
         </Button>
       </Card>
     </section>
@@ -257,9 +285,9 @@ export default function WellnessHome({ navigate, data, stale, dirty }: Props) {
           />
         </div>
         <div className="wellness-hero-bottom">
-          <span>01 — ENVASES APROVECHADOS</span>
-          <span>02 — MENÚ DE 14 DÍAS</span>
-          <span>03 — COSTE Y NUTRICIÓN</span>
+          <span>ENVASES APROVECHADOS</span>
+          <span>MENÚ DE 14 DÍAS</span>
+          <span>COSTE Y NUTRICIÓN</span>
         </div>
       </section>
 

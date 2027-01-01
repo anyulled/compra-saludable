@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { runClientOptimize } from "../lib/browser-optimizer";
 import { formatEur, formatNum, isEstimatedSodium, profileDisplayName } from "../lib/format.mjs";
 import { makeScenario, scenarios, summarizeScenario, scenarioBasis } from "../lib/scenarios.mjs";
@@ -143,6 +143,9 @@ export default function ScenarioCompare({
   canGenerate?: boolean;
 }) {
   const controllerRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+  }, []);
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [basis, setBasis] = useState("");

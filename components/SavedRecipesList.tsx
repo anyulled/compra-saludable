@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatNum, isEstimatedSodium, normalizeForSearch, parseNonNegativeOptionalNumber } from "../lib/format.mjs";
 import NutritionExtras from "./NutritionExtras";
 import type { Meal, Recipe } from "../lib/types";
@@ -7,6 +7,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
+import { Select } from "./ui/select";
 
 const MEAL_FILTERS: Array<"Todas" | Meal> = ["Todas", "Desayuno", "Comida", "Cena", "Tentempié"];
 
@@ -57,10 +58,10 @@ function formatMacro(value: number) {
 
 function RecipeCompletenessBadges({
   recipe,
-  onConfirmSodium,
+  inActivePlan,
 }: {
   recipe: Recipe;
-  onConfirmSodium: () => void;
+  inActivePlan: boolean;
 }) {
   const missingSodium = hasMissingSodium(recipe);
   const estimatedSodium = isEstimatedSodium(recipe);
@@ -68,25 +69,15 @@ function RecipeCompletenessBadges({
   return (
     <div className="badge-row">
       <Badge variant="outline">{recipe.meal}</Badge>
+      {inActivePlan && <Badge variant="secondary">En el menú</Badge>}
       {missingSodium && <Badge variant="warning">Falta sodio</Badge>}
       {estimatedSodium && (
-        <>
-          <Badge
-            variant="warning"
-            title={recipe.nutritionExtrasSource || "Sodio estimado automáticamente"}
-          >
-            Sodio estimado
-          </Badge>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            aria-label={`Confirmar sodio de ${recipe.name}`}
-            onClick={onConfirmSodium}
-          >
-            Confirmar sodio
-          </Button>
-        </>
+        <Badge
+          variant="warning"
+          title={recipe.nutritionExtrasSource || "Sodio estimado automáticamente"}
+        >
+          Sodio estimado
+        </Badge>
       )}
       {unlinkedCount > 0 && <Badge variant="warning">{`${unlinkedCount} sin producto`}</Badge>}
     </div>
@@ -95,12 +86,14 @@ function RecipeCompletenessBadges({
 
 function RecipeRowActions({
   recipe,
+  inActivePlan,
   confirmingDelete,
   setConfirmingDelete,
   onEdit,
   onDelete,
 }: {
   recipe: Recipe;
+  inActivePlan: boolean;
   confirmingDelete: boolean;
   setConfirmingDelete: (confirming: boolean) => void;
   onEdit?: (recipe: Recipe) => void;
@@ -133,7 +126,7 @@ function RecipeRowActions({
       )}
       {onDelete && confirmingDelete && (
         <span className="confirm-inline">
-          <span>¿Eliminar?</span>
+          <span>{inActivePlan ? "¿Eliminar? El menú quedará por recalcular." : "¿Eliminar?"}</span>
           <Button
             type="button"
             size="sm"
@@ -161,61 +154,142 @@ function RecipeRowActions({
   );
 }
 
-function updateVitaminD(
-  id: string,
-  raw: string,
-  update: (id: string, patch: Partial<Recipe>) => void,
-) {
-  if (raw === "") return update(id, { vitaminDMcg: undefined });
-  const value = Number(raw);
-  if (Number.isFinite(value) && value >= 0) update(id, { vitaminDMcg: value });
+function formatOptionalNumber(value: number | undefined) {
+  return value === undefined ? "" : String(value);
 }
 
-function RecipeAdvancedDetails({ recipe, update }: {
+function flushOptionalRecipeNumber(
+  raw: string,
+  currentValue: number | undefined,
+  onValidChange: (next: number | undefined) => void,
+) {
+  const parsed = parseNonNegativeOptionalNumber(raw);
+  if (parsed.valid && parsed.value !== currentValue) onValidChange(parsed.value);
+}
+
+function OptionalRecipeNumberInput({
+  label,
+  ariaLabel,
+  step,
+  value,
+  errorText,
+  onValidChange,
+}: {
+  label: string;
+  ariaLabel: string;
+  step: string;
+  value: number | undefined;
+  errorText: string;
+  onValidChange: (next: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(() => formatOptionalNumber(value));
+  const [lastSynced, setLastSynced] = useState(value);
+  const [error, setError] = useState("");
+  const timerRef = useRef<number | null>(null);
+  const latestRef = useRef({ draft, value, onValidChange });
+  latestRef.current = { draft, value, onValidChange };
+  if (value !== lastSynced) {
+    setLastSynced(value);
+    setDraft(formatOptionalNumber(value));
+    setError("");
+  }
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => () => {
+    if (timerRef.current === null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+    flushOptionalRecipeNumber(latestRef.current.draft, latestRef.current.value, latestRef.current.onValidChange);
+  }, []);
+  const commit = (raw: string, restoreOnInvalid: boolean) => {
+    clearTimer();
+    const parsed = parseNonNegativeOptionalNumber(raw);
+    if (!parsed.valid) {
+      if (restoreOnInvalid) {
+        setDraft(formatOptionalNumber(value));
+        setError("");
+      }
+      return;
+    }
+    setError("");
+    if (parsed.value !== value) onValidChange(parsed.value);
+  };
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    clearTimer();
+    const parsed = parseNonNegativeOptionalNumber(raw);
+    if (!parsed.valid) {
+      setError(errorText);
+      return;
+    }
+    setError("");
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      commit(raw, false);
+    }, 500);
+  };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit(draft, true);
+    }
+  };
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <Input
+        type="number"
+        min="0"
+        step={step}
+        aria-label={ariaLabel}
+        aria-invalid={error ? true : undefined}
+        value={draft}
+        onChange={(event) => handleChange(event.target.value)}
+        onBlur={() => commit(draft, true)}
+        onKeyDown={handleKeyDown}
+      />
+      {error && <span className="field-error" role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function RecipeAdvancedDetails({
+  recipe,
+  update,
+}: {
   recipe: Recipe;
   update: (id: string, patch: Partial<Recipe>) => void;
 }) {
-  const [sodiumError, setSodiumError] = useState("");
-  const handleSodiumChange = (raw: string) => {
-    const parsed = parseNonNegativeOptionalNumber(raw);
-    if (!parsed.valid) {
-      setSodiumError("El sodio debe ser 0 o mayor.");
-      return;
-    }
-    setSodiumError("");
-    update(recipe.id, {
-      sodiumMg: parsed.value,
-      nutritionExtrasSource: parsed.value === undefined ? undefined : "Confirmado manualmente",
-    });
-  };
   return (
     <details className="recipe-details">
       <summary>Nutrición avanzada</summary>
       <div className="recipe-details-body">
-        <label className="field">
-          <span>Sodio por ración (mg; vacío si se desconoce)</span>
-          <Input
-            type="number"
-            min="0"
-            step="any"
-            aria-label={`Sodio por ración (mg) para ${recipe.name}`}
-            aria-invalid={sodiumError ? true : undefined}
-            value={recipe.sodiumMg ?? ""}
-            onChange={(event) => handleSodiumChange(event.target.value)}
-          />
-          {sodiumError && <span className="field-error" role="alert">{sodiumError}</span>}
-        </label>
-        <label className="field">
-          <span>Vitamina D por ración (µg; vacío si se desconoce)</span>
-          <Input
-            type="number"
-            min="0"
-            step="0.1"
-            aria-label={`Vitamina D por ración (µg) para ${recipe.name}`}
-            value={recipe.vitaminDMcg ?? ""}
-            onChange={(event) => updateVitaminD(recipe.id, event.target.value, update)}
-          />
-        </label>
+        <OptionalRecipeNumberInput
+          label="Sodio por ración (mg; vacío si se desconoce)"
+          ariaLabel={`Sodio por ración (mg) para ${recipe.name}`}
+          step="any"
+          value={recipe.sodiumMg}
+          errorText="El sodio debe ser 0 o mayor."
+          onValidChange={(sodiumMg) =>
+            update(recipe.id, {
+              sodiumMg,
+              sodiumEstimated: false,
+              nutritionExtrasSource: sodiumMg === undefined ? undefined : "Confirmado manualmente",
+            })
+          }
+        />
+        <OptionalRecipeNumberInput
+          label="Vitamina D por ración (µg; vacío si se desconoce)"
+          ariaLabel={`Vitamina D por ración (µg) para ${recipe.name}`}
+          step="0.1"
+          value={recipe.vitaminDMcg}
+          errorText="La vitamina D debe ser 0 o mayor."
+          onValidChange={(vitaminDMcg) => update(recipe.id, { vitaminDMcg })}
+        />
         <label className="field">
           <span>Fuente de vitamina D</span>
           <Input
@@ -230,15 +304,23 @@ function RecipeAdvancedDetails({ recipe, update }: {
   );
 }
 
-function RecipeRow({ recipe, update, onEdit, onDelete }: {
+function RecipeRow({ recipe, inActivePlan, update, onConfirmSodium, onEdit, onDelete }: {
   recipe: Recipe;
+  inActivePlan: boolean;
   update: (id: string, patch: Partial<Recipe>) => void;
+  onConfirmSodium?: (recipe: Recipe) => void;
   onEdit?: (recipe: Recipe) => void;
   onDelete?: (recipe: Recipe) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const estimatedSodium = isEstimatedSodium(recipe);
-  const confirmSodium = () => update(recipe.id, { nutritionExtrasSource: "Confirmado manualmente" });
+  const confirmSodium = () => {
+    if (onConfirmSodium) {
+      onConfirmSodium(recipe);
+      return;
+    }
+    update(recipe.id, { sodiumEstimated: false, nutritionExtrasSource: "Confirmado manualmente" });
+  };
   return (
     <article className="list-row recipe-card">
       <div className="recipe-card-body">
@@ -246,7 +328,7 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
           <div>
             <div className="recipe-title-row">
               <strong>{recipe.name}</strong>
-              <RecipeCompletenessBadges recipe={recipe} onConfirmSodium={confirmSodium} />
+              <RecipeCompletenessBadges recipe={recipe} inActivePlan={inActivePlan} />
             </div>
             <p>
               {formatMacro(recipe.calories)} kcal · P {formatMacro(recipe.protein)} g · C {formatMacro(recipe.carbs)} g · G {formatMacro(recipe.fat)} g
@@ -255,8 +337,9 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
           </div>
           <label className="rating">
             Preferencia{" "}
-            <select
+            <Select
               aria-label={`Preferencia para ${recipe.name}`}
+              className="w-auto min-w-[120px] h-9"
               value={recipe.rating}
               onChange={(event) => update(recipe.id, { rating: Number(event.target.value) || 0 })}
             >
@@ -266,51 +349,61 @@ function RecipeRow({ recipe, update, onEdit, onDelete }: {
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <RecipeRowActions
             recipe={recipe}
+            inActivePlan={inActivePlan}
             confirmingDelete={confirmingDelete}
             setConfirmingDelete={setConfirmingDelete}
             onEdit={onEdit}
             onDelete={onDelete}
           />
         </div>
-        <RecipeAdvancedDetails recipe={recipe} update={update} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <RecipeAdvancedDetails
+              recipe={recipe}
+              update={update}
+            />
+          </div>
+          {estimatedSodium && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={`Confirmar sodio de ${recipe.name}`}
+              onClick={confirmSodium}
+            >
+              Confirmar sodio
+            </Button>
+          )}
+        </div>
       </div>
     </article>
   );
 }
 
-function SodiumSummaryChips({
-  missingCount,
-  estimatedCount,
-  onSelect,
-}: {
-  missingCount: number;
-  estimatedCount: number;
-  onSelect: (filter: QualityFilter) => void;
-}) {
-  if (missingCount === 0 && estimatedCount === 0) return null;
-  return (
-    <div className="badge-row">
-      {missingCount > 0 && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onSelect("Falta sodio")}>
-          {`${missingCount} sin sodio`}
-        </Button>
-      )}
-      {estimatedCount > 0 && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onSelect("Sodio estimado")}>
-          {`${estimatedCount} con sodio estimado`}
-        </Button>
-      )}
-    </div>
-  );
+function qualityFilterCounts(recipes: Recipe[]) {
+  return {
+    Todas: recipes.length,
+    "Con avisos": recipes.filter((recipe) => matchesQualityFilter(recipe, "Con avisos")).length,
+    "Falta sodio": recipes.filter(hasMissingSodium).length,
+    "Sodio estimado": recipes.filter(isEstimatedSodium).length,
+    "Sin producto": recipes.filter((recipe) => countUnlinkedIngredients(recipe) > 0).length,
+  };
 }
 
-export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: {
+function qualityOptionLabel(quality: QualityFilter, count: number) {
+  const base = quality === "Todas" ? "Todos los estados" : quality;
+  return `${base} (${count})`;
+}
+
+export default function SavedRecipesList({ recipes, activePlanRecipeIds, update, onConfirmSodium, onEdit, onDelete }: {
   recipes: Recipe[];
+  activePlanRecipeIds?: Set<string>;
   update: (id: string, patch: Partial<Recipe>) => void;
+  onConfirmSodium?: (recipe: Recipe) => void;
   onEdit?: (recipe: Recipe) => void;
   onDelete?: (recipe: Recipe) => void;
 }) {
@@ -320,8 +413,7 @@ export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: 
   if (recipes.length === 0) return null;
   const search = normalizeForSearch(query).trim();
   const isFiltered = Boolean(search || mealFilter !== "Todas" || qualityFilter !== "Todas");
-  const missingSodiumCount = recipes.filter(hasMissingSodium).length;
-  const estimatedSodiumCount = recipes.filter(isEstimatedSodium).length;
+  const qualityCounts = qualityFilterCounts(recipes);
   const clearFilters = () => {
     setQuery("");
     setMealFilter("Todas");
@@ -353,18 +445,18 @@ export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: 
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <select
+          <Select
             aria-label="Filtrar recetas por aviso"
-            className="h-9 max-[650px]:min-h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground w-auto min-w-[180px]"
+            className="w-auto min-w-[180px]"
             value={qualityFilter}
             onChange={(event) => setQualityFilter(event.target.value as QualityFilter)}
           >
             {QUALITY_FILTERS.map((quality) => (
               <option key={quality} value={quality}>
-                {quality === "Todas" ? "Todos los estados" : quality}
+                {qualityOptionLabel(quality, qualityCounts[quality])}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="filter-pills" role="group" aria-label="Filtrar recetas por comida">
           {MEAL_FILTERS.map((meal) => (
@@ -380,11 +472,6 @@ export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: 
             </Button>
           ))}
         </div>
-        <SodiumSummaryChips
-          missingCount={missingSodiumCount}
-          estimatedCount={estimatedSodiumCount}
-          onSelect={setQualityFilter}
-        />
         <div className="list">
           {visible.length === 0 ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -400,7 +487,9 @@ export default function SavedRecipesList({ recipes, update, onEdit, onDelete }: 
               <RecipeRow
                 key={recipe.id}
                 recipe={recipe}
+                inActivePlan={Boolean(activePlanRecipeIds?.has(recipe.id))}
                 update={update}
+                onConfirmSodium={onConfirmSodium}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />

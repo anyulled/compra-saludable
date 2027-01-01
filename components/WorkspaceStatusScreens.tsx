@@ -33,7 +33,7 @@ export function WorkspaceSetupScreen({ error, legacySeed, legacyCopy, downloadLe
       <Card className="w-full max-w-xl">
         <CardContent className="flex flex-col gap-4 p-6">
           <h1>Espacio pendiente de preparación.</h1>
-          <p>Este hogar compartido aún no tiene datos cargados. Quien gestiona la cuenta debe completar la configuración inicial o importar una copia antes de guardar cambios. Esta sesión no modificará el espacio vacío.</p>
+          <p>Este hogar compartido aún no tiene datos cargados. Avisad a quien configuró la cuenta para que cargue los datos iniciales. Mientras tanto, esta sesión no guardará cambios.</p>
           {error && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>{error}</AlertDescription>

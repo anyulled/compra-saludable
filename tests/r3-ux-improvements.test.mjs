@@ -105,11 +105,11 @@ test("ShoppingPanel copyPendingList handles success, rejection, unsupported clip
     configurable: true,
   });
   fireEvent.click(screen.getByRole("button", { name: /Copiada|Copiar/ }));
-  await waitFor(() => assert.ok(screen.getByText(/No se pudo copiar automáticamente/)));
+  await waitFor(() => assert.ok(screen.getAllByText(/No se pudo copiar automáticamente/).length > 0));
 
   Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   fireEvent.click(screen.getByRole("button", { name: /Copiada|Copiar/ }));
-  await waitFor(() => assert.ok(screen.getByText(/No se pudo copiar automáticamente/)));
+  await waitFor(() => assert.ok(screen.getAllByText(/No se pudo copiar automáticamente/).length > 0));
 
   view.rerender(React.createElement(ShoppingPanel, {
     data: { ...baseData, shopping: [{ ...baseData.shopping[0], checked: true }] },
@@ -236,6 +236,7 @@ test("Dashboard batch auto-assigns exact matches in a single save", async () => 
   render(React.createElement(Dashboard, { email: "user@example.com", householdId }));
   await screen.findByText(/Vuestra mesa,/);
   fireEvent.click(screen.getAllByRole("button", { name: /^Recetas/ })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Resolver pendientes" }));
   fireEvent.click(screen.getByRole("button", { name: "Auto-asociar exactas (1)" }));
   assert.ok(await screen.findByText(/1 ingrediente asociado automáticamente/));
   await waitFor(() => assert.equal(stored.recipes[0].ingredients[0].productId, "p1"), { timeout: 3000 });

@@ -17,7 +17,7 @@ const dmSerif = DM_Serif_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Mesa · Planifica con calma",
+  title: "Mesa · Planificad con calma",
   description: "Planificador de comidas y compra",
 };
 export default function RootLayout({

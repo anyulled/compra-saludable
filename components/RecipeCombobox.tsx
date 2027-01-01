@@ -16,15 +16,37 @@ import {
 } from "./ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
+export type ExcludedRecipeOption = {
+  recipe: Recipe;
+  missingLabels?: string[];
+};
+
+type ExcludedRecipeInput = Recipe | ExcludedRecipeOption;
+
 type RecipeComboboxProps = {
   value: string;
   recipes: Recipe[];
-  excludedRecipes?: Recipe[];
+  excludedRecipes?: ExcludedRecipeInput[];
   fallbackLabel?: string;
   ariaLabel: string;
+  ariaDescribedBy?: string;
   onSelect: (recipeId: string) => void;
   disabled?: boolean;
 };
+
+function normalizeExcluded(entries: ExcludedRecipeInput[]) {
+  return entries.map((entry) => {
+    if ("recipe" in entry) {
+      const labels = entry.missingLabels && entry.missingLabels.length > 0 ? entry.missingLabels : ["sodio"];
+      return { recipe: entry.recipe, missingLabels: labels };
+    }
+    return { recipe: entry, missingLabels: ["sodio"] };
+  });
+}
+
+function isSodiumOnlyExclusion(entries: Array<{ recipe: Recipe; missingLabels: string[] }>) {
+  return entries.every((entry) => entry.missingLabels.length === 1 && entry.missingLabels[0] === "sodio");
+}
 
 function commandSearchFilter(value: string, search: string) {
   return normalizeForSearch(value).includes(normalizeForSearch(search)) ? 1 : 0;
@@ -66,27 +88,34 @@ function AvailableRecipeItem({
   );
 }
 
-function ExcludedRecipeGroup({ recipes }: { recipes: Recipe[] }) {
+function ExcludedRecipeGroup({ recipes }: { recipes: ExcludedRecipeInput[] }) {
   if (recipes.length === 0) return null;
+  const normalized = normalizeExcluded(recipes);
+  const sodiumOnly = isSodiumOnlyExclusion(normalized);
+  const heading = sodiumOnly ? "Sin sodio (excluidas)" : "Datos incompletos (excluidas)";
+  const helper = sodiumOnly
+    ? "Confirmad el sodio en Recetas para poder elegirlas."
+    : "Completad los nutrientes pendientes en Recetas para poder elegirlas.";
   return (
-    <CommandGroup heading="Sin sodio (excluidas)">
-      <p className="px-2 py-1 text-[11px] text-muted-foreground">
-        Confirmad el sodio en Recetas para poder elegirlas.
-      </p>
-      {recipes.map((recipe) => (
-        <CommandItem
-          key={recipe.id}
-          value={commandSearchValue(recipe)}
-          disabled
-          title="Sin sodio confirmado en Recetas"
-          className="gap-2"
-        >
-          <span className="min-w-0 flex-1 truncate">{recipe.name}</span>
-          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-            {formatNum(recipe.calories, 0)} kcal
-          </span>
-        </CommandItem>
-      ))}
+    <CommandGroup heading={heading}>
+      <p className="px-2 py-1 text-[11px] text-muted-foreground">{helper}</p>
+      {normalized.map(({ recipe, missingLabels }) => {
+        const missingText = missingLabels.join(", ");
+        return (
+          <CommandItem
+            key={recipe.id}
+            value={commandSearchValue(recipe)}
+            disabled
+            title={`Falta ${missingText} en Recetas`}
+            className="gap-2"
+          >
+            <span className="min-w-0 flex-1 truncate">{recipe.name}</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+              {sodiumOnly ? `${formatNum(recipe.calories, 0)} kcal` : `Falta: ${missingText}`}
+            </span>
+          </CommandItem>
+        );
+      })}
     </CommandGroup>
   );
 }
@@ -97,6 +126,7 @@ export default function RecipeCombobox({
   excludedRecipes = [],
   fallbackLabel,
   ariaLabel,
+  ariaDescribedBy,
   onSelect,
   disabled = false,
 }: RecipeComboboxProps) {
@@ -117,6 +147,7 @@ export default function RecipeCombobox({
           role="combobox"
           aria-expanded={open}
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
           disabled={disabled}
           className="w-full justify-between font-normal text-xs"
         >

@@ -1,4 +1,5 @@
-import { AlertCircle, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, ArrowLeft, RotateCcw } from "lucide-react";
 import { pluralEs } from "../lib/format.mjs";
 import { extractRecipe } from "../lib/recipe-extraction.mjs";
 import type { Product, Recipe, RecipeDraft, State } from "../lib/types";
@@ -8,6 +9,7 @@ import SavedRecipesList from "./SavedRecipesList";
 import IngredientProductResolver, { type BatchProductAssignment } from "./IngredientProductResolver";
 import { DraftOriginalCard, PdfImportJobView, RecipePdfPreview } from "./RecipeReviewPanels";
 import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
 type PageStatus = NonNullable<RecipeDraft["status"]>;
@@ -45,15 +47,19 @@ type Props = {
   onRestoreMatching?: (name: string, unit: string) => void;
   resetRecipes: () => void;
   editingRecipeId?: string | null;
+  recipeEditorDirty?: boolean;
   onEditRecipe?: (recipe: Recipe) => void;
+  onConfirmSodium?: (recipe: Recipe) => void;
   onCancelEdit?: () => void;
   onCancelReview?: () => void;
   onDeleteRecipe?: (recipe: Recipe) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  resetToken?: number;
   pendingSwitchAction?: { label: string } | null;
   onConfirmSwitch?: () => void;
   onCancelSwitch?: () => void;
   onGoToLibrary?: () => void;
+  onReturnToLibrary?: () => void;
 };
 
 function ReviewArea({
@@ -62,23 +68,35 @@ function ReviewArea({
   suggestions,
   setRecipe,
   entryCard,
+  onReturnToLibrary,
 }: {
   split: boolean;
   draftCard: React.ReactNode;
   suggestions: ReturnType<typeof extractRecipe> | null;
   setRecipe: React.Dispatch<React.SetStateAction<Recipe>>;
   entryCard: React.ReactNode;
+  onReturnToLibrary?: () => void;
 }) {
   const suggestionsCard = suggestions ? <RecipeSuggestions suggestions={suggestions} setRecipe={setRecipe} /> : null;
   if (split) {
     return (
-      <div className="review-split">
-        <div className="review-split-pdf">{draftCard}</div>
-        <div className="review-split-form">
-          {suggestionsCard}
-          {entryCard}
+      <>
+        {onReturnToLibrary && (
+          <div className="mb-3">
+            <Button type="button" variant="ghost" size="sm" onClick={onReturnToLibrary}>
+              <ArrowLeft size={15} aria-hidden="true" />
+              Volver a Archivos y progreso
+            </Button>
+          </div>
+        )}
+        <div className="review-split">
+          <div className="review-split-pdf">{draftCard}</div>
+          <div className="review-split-form">
+            {suggestionsCard}
+            {entryCard}
+          </div>
         </div>
-      </div>
+      </>
     );
   }
   return (
@@ -113,8 +131,9 @@ function RecipesResetSection({ hasResetData, resetRecipes }: { hasResetData: boo
   );
 }
 
-function ManualEntryDisclosure({ defaultOpen, recipe, setRecipe, products, selectedDraft, reviewConfirmed, setReviewConfirmed, addRecipe, editingRecipeId, onCancelEdit, onCancelReview, onDirtyChange }: {
+function ManualEntryDisclosure({ defaultOpen, dirty, recipe, setRecipe, products, selectedDraft, reviewConfirmed, setReviewConfirmed, addRecipe, editingRecipeId, onCancelEdit, onCancelReview, onDirtyChange, resetToken }: {
   defaultOpen: boolean;
+  dirty?: boolean;
   recipe: Recipe;
   setRecipe: (recipe: Recipe) => void;
   products: State["products"];
@@ -126,10 +145,27 @@ function ManualEntryDisclosure({ defaultOpen, recipe, setRecipe, products, selec
   onCancelEdit?: () => void;
   onCancelReview?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  resetToken?: number;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [lastDefaultOpen, setLastDefaultOpen] = useState(defaultOpen);
+  if (defaultOpen !== lastDefaultOpen) {
+    setLastDefaultOpen(defaultOpen);
+    if (defaultOpen) setOpen(true);
+  }
+  const summaryLabel = editingRecipeId ? "Editando receta" : "Añadir o revisar receta manualmente";
   return (
-    <details className="disclosure-card" open={defaultOpen}>
-      <summary>Añadir o revisar receta manualmente</summary>
+    <details
+      className="disclosure-card"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span>{summaryLabel}</span>
+          {dirty && !open && <Badge variant="warning">Cambios sin guardar</Badge>}
+        </span>
+      </summary>
       <div className="disclosure-body">
         <RecipeEntryForm
           recipe={recipe}
@@ -143,13 +179,14 @@ function ManualEntryDisclosure({ defaultOpen, recipe, setRecipe, products, selec
           onCancelEdit={onCancelEdit}
           onCancelReview={onCancelReview}
           onDirtyChange={onDirtyChange}
+          resetToken={resetToken}
         />
       </div>
     </details>
   );
 }
 
-function SwitchConfirmBanner({
+export function SwitchConfirmBanner({
   pendingSwitchAction,
   onConfirmSwitch,
   onCancelSwitch,
@@ -207,18 +244,24 @@ export default function RecipesPanel(props: Props) {
     onRestoreIngredient,
     resetRecipes,
     editingRecipeId,
+    recipeEditorDirty,
     onEditRecipe,
+    onConfirmSodium,
     onCancelEdit,
     onCancelReview,
     onDeleteRecipe,
     onDirtyChange,
+    resetToken,
     pendingSwitchAction,
     onConfirmSwitch,
     onCancelSwitch,
     onGoToLibrary,
+    onReturnToLibrary,
   } = props;
   const drafts = data.drafts || [];
   const recipeCount = data.recipes.length;
+  const pendingDraftCount = drafts.filter((draft) => draft.status !== "reviewed" && draft.status !== "discarded").length;
+  const activePlanRecipeIds = new Set(data.plan.map((item) => item.recipeId));
   const hasResetData = recipeCount > 0 || drafts.length > 0;
   const openManualByDefault = [editingRecipeId, selectedDraft, recipeCount === 0, suggestions].some(Boolean);
   const split = Boolean(selectedDraft || preview);
@@ -236,6 +279,7 @@ export default function RecipesPanel(props: Props) {
   const entryCard = (
     <ManualEntryDisclosure
       defaultOpen={openManualByDefault}
+      dirty={recipeEditorDirty}
       recipe={recipe}
       setRecipe={setRecipe}
       products={data.products}
@@ -247,6 +291,7 @@ export default function RecipesPanel(props: Props) {
       onCancelEdit={onCancelEdit}
       onCancelReview={onCancelReview}
       onDirtyChange={onDirtyChange}
+      resetToken={resetToken}
     />
   );
   return (
@@ -255,11 +300,16 @@ export default function RecipesPanel(props: Props) {
       <h1 className="page-title">Vuestras <em>recetas.</em></h1>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <p className="intro mb-0">{recipesIntro(recipeCount)}</p>
-        <Button type="button" variant="secondary" onClick={() => onGoToLibrary?.()}>
-          Importar PDFs en Archivos y progreso
-        </Button>
+        {recipeCount === 0 && (
+          <Button type="button" variant="secondary" onClick={() => onGoToLibrary?.()}>
+            {pendingDraftCount > 0
+              ? `Revisar ${pluralEs(pendingDraftCount, "página pendiente", "páginas pendientes")} en Archivos y progreso`
+              : "Importar PDFs en Archivos y progreso"}
+          </Button>
+        )}
       </div>
       <IngredientProductResolver
+        collapsible
         recipes={data.recipes}
         onChoose={chooseIngredientProduct}
         onChooseBatch={onChooseBatch}
@@ -280,10 +330,13 @@ export default function RecipesPanel(props: Props) {
         suggestions={suggestions}
         setRecipe={setRecipe}
         entryCard={entryCard}
+        onReturnToLibrary={onReturnToLibrary ?? onGoToLibrary}
       />
       <SavedRecipesList
         recipes={data.recipes}
+        activePlanRecipeIds={activePlanRecipeIds}
         update={updateRecipe}
+        onConfirmSodium={onConfirmSodium}
         onEdit={onEditRecipe}
         onDelete={onDeleteRecipe}
       />

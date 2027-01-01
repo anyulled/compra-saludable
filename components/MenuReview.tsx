@@ -3,6 +3,7 @@ import { useState } from "react";
 import { pluralEs } from "../lib/format.mjs";
 import { nutrients } from "../lib/nutrients.mjs";
 import type { Meal, PlanItem, PlanLock, Recipe, State } from "../lib/types";
+import type { ExcludedRecipeOption } from "./RecipeCombobox";
 import RecipeCombobox from "./RecipeCombobox";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -32,11 +33,19 @@ function isNutrientRequired(data: State, goalKey: string) {
   );
 }
 
-function hasRequiredNutrients(data: State, recipe: Recipe) {
-  if (!hasValidNumber(recipe.sodiumMg)) return false;
-  return nutrients.every(
-    (nutrient) => !isNutrientRequired(data, nutrient.goal) || hasValidNumber(recipe[nutrient.key as keyof Recipe]),
-  );
+function missingRequiredNutrients(data: State, recipe: Recipe): string[] {
+  const missing: string[] = [];
+  if (!hasValidNumber(recipe.sodiumMg)) missing.push("sodio");
+  for (const nutrient of nutrients) {
+    if (isNutrientRequired(data, nutrient.goal) && !hasValidNumber(recipe[nutrient.key as keyof Recipe])) {
+      missing.push(nutrient.label.toLocaleLowerCase("es"));
+    }
+  }
+  return missing;
+}
+
+export function hasRequiredNutrients(data: State, recipe: Recipe) {
+  return missingRequiredNutrients(data, recipe).length === 0;
 }
 
 function isApprovedForMeal(recipe: Recipe, meal: Meal) {
@@ -47,8 +56,10 @@ function validCandidates(data: State, meal: Meal) {
   return data.recipes.filter((recipe) => isApprovedForMeal(recipe, meal) && hasRequiredNutrients(data, recipe));
 }
 
-function excludedCandidates(data: State, meal: Meal) {
-  return data.recipes.filter((recipe) => isApprovedForMeal(recipe, meal) && !hasRequiredNutrients(data, recipe));
+function excludedCandidates(data: State, meal: Meal): ExcludedRecipeOption[] {
+  return data.recipes
+    .filter((recipe) => isApprovedForMeal(recipe, meal) && !hasRequiredNutrients(data, recipe))
+    .map((recipe) => ({ recipe, missingLabels: missingRequiredNutrients(data, recipe) }));
 }
 
 function lockCheckboxLabel(lock: PlanLock | undefined, recipeId: string) {
@@ -76,6 +87,8 @@ function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
   const pendingChange = Boolean(lock && lock.recipeId !== item.recipeId);
   const recipeTitle = selectedRecipeName(data, activeId);
   const hasCurrentRecipe = data.recipes.some((recipe) => recipe.id === activeId);
+  const lockDisabled = busy || (!hasCurrentRecipe && !lock);
+  const titleId = `meal-title-${day}-${item.meal}`;
 
   return (
     <div className="meal">
@@ -83,7 +96,7 @@ function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
         <span>{item.meal}</span>
         {pendingChange && <Badge variant="warning">Pendiente</Badge>}
       </div>
-      <h3 className="meal-recipe-title">{recipeTitle}</h3>
+      <h3 id={titleId} className="meal-recipe-title">{recipeTitle}</h3>
       <div className="meal-choice">
         <RecipeCombobox
           value={activeId}
@@ -91,13 +104,14 @@ function MealRow({ data, day, item, busy, updateLock }: MealRowProps) {
           excludedRecipes={excluded}
           fallbackLabel={hasCurrentRecipe ? undefined : "Elegir reemplazo"}
           ariaLabel={`Receta para día ${day + 1}, ${item.meal}`}
+          ariaDescribedBy={titleId}
           disabled={busy}
           onSelect={(recipeId) => updateLock(day, item.meal, recipeId)}
         />
       </div>
       <label className="lock-choice cursor-pointer">
         <Checkbox
-          disabled={busy}
+          disabled={lockDisabled}
           checked={Boolean(lock)}
           onCheckedChange={(checked) => updateLock(day, item.meal, checked === true ? item.recipeId : null)}
         />
@@ -156,12 +170,13 @@ function pendingChangeSummary(plan: State["plan"], locks: State["planLocks"]) {
   return `${pluralEs(pending.length, "cambio pendiente", "cambios pendientes")}: ${formatDayList(days)}. `;
 }
 
-function ReviewPendingWarning({
+export function ReviewPendingWarning({
   plan,
   planLocks,
   stale,
   dirty,
   busy,
+  canGenerate = true,
   onGenerate,
   onDiscardPending,
 }: {
@@ -170,6 +185,7 @@ function ReviewPendingWarning({
   stale: boolean;
   dirty: boolean;
   busy: boolean;
+  canGenerate?: boolean;
   onGenerate?: () => void;
   onDiscardPending?: () => void;
 }) {
@@ -184,7 +200,7 @@ function ReviewPendingWarning({
       </AlertDescription>
       <div className="row-actions">
         {onGenerate && (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={onGenerate}>
+          <Button variant="secondary" size="sm" disabled={busy || !canGenerate} onClick={onGenerate}>
             Recalcular menú
           </Button>
         )}
@@ -199,6 +215,8 @@ type Props = {
   busy: boolean;
   stale: boolean;
   dirty: boolean;
+  canGenerate?: boolean;
+  hidePendingWarning?: boolean;
   updateLock: (day: number, meal: Meal, recipeId: string | null) => void;
   onGenerate?: () => void;
   onDiscardPending?: () => void;
@@ -209,29 +227,61 @@ export default function MenuReview({
   busy,
   stale,
   dirty,
+  canGenerate = true,
+  hidePendingWarning = false,
   updateLock,
   onGenerate,
   onDiscardPending,
 }: Props) {
   const [week, setWeek] = useState<WeekFilter>("week1");
   const days = visibleDayIndexes(week);
+  const pending = pendingLocks(data.plan, data.planLocks);
+  const week1Pending = pending.filter((lock) => lock.day < 7).length;
+  const week2Pending = pending.filter((lock) => lock.day >= 7).length;
   return (
     <>
-      <ReviewPendingWarning
-        plan={data.plan}
-        planLocks={data.planLocks}
-        stale={stale}
-        dirty={dirty}
-        busy={busy}
-        onGenerate={onGenerate}
-        onDiscardPending={onDiscardPending}
-      />
+      {!hidePendingWarning && (
+        <ReviewPendingWarning
+          plan={data.plan}
+          planLocks={data.planLocks}
+          stale={stale}
+          dirty={dirty}
+          busy={busy}
+          canGenerate={canGenerate}
+          onGenerate={onGenerate}
+          onDiscardPending={onDiscardPending}
+        />
+      )}
       <Tabs value={week} onValueChange={(next) => setWeek(next as WeekFilter)} className="mb-2">
         <TabsList className="week-tabs" aria-label="Filtrar días del menú">
-          <TabsTrigger value="week1">Semana 1 (días 1–7)</TabsTrigger>
-          <TabsTrigger value="week2">Semana 2 (días 8–14)</TabsTrigger>
+          <TabsTrigger value="week1" aria-describedby={week1Pending > 0 ? "week1-pending-count" : undefined}>
+            Semana 1 (días 1–7)
+            {week1Pending > 0 && (
+              <Badge variant="warning" aria-hidden="true" className="ml-1.5 px-1.5 py-0 text-[10px]">
+                {week1Pending}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="week2" aria-describedby={week2Pending > 0 ? "week2-pending-count" : undefined}>
+            Semana 2 (días 8–14)
+            {week2Pending > 0 && (
+              <Badge variant="warning" aria-hidden="true" className="ml-1.5 px-1.5 py-0 text-[10px]">
+                {week2Pending}
+              </Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="all">Los 14 días</TabsTrigger>
         </TabsList>
+        {week1Pending > 0 && (
+          <span id="week1-pending-count" className="sr-only">
+            {pluralEs(week1Pending, "cambio pendiente", "cambios pendientes")}
+          </span>
+        )}
+        {week2Pending > 0 && (
+          <span id="week2-pending-count" className="sr-only">
+            {pluralEs(week2Pending, "cambio pendiente", "cambios pendientes")}
+          </span>
+        )}
       </Tabs>
       <p className="help">Cambiar un plato lo fija para el próximo recálculo.</p>
       <div className="plan-grid">

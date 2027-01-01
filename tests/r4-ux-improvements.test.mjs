@@ -164,7 +164,7 @@ test("IngredientProductResolver shows excluded count and SavedRecipesList confir
     update: (id, patch) => updates.push([id, patch]),
   }));
   fireEvent.click(screen.getByRole("button", { name: "Confirmar sodio de Crema" }));
-  assert.deepEqual(updates[0], ["r1", { nutritionExtrasSource: "Confirmado manualmente" }]);
+  assert.deepEqual(updates[0], ["r1", { sodiumEstimated: false, nutritionExtrasSource: "Confirmado manualmente" }]);
 });
 
 test("MenuReview shows deleted recipe option without daily summary or portions, and ScenarioCompare notes estimated sodium", async () => {
@@ -239,8 +239,8 @@ test("ShoppingPanel empty states, ProductsPanel size validation, and Library edi
   const view = render(React.createElement(ShoppingPanel, {
     data, stale: false, dirty: false, total: 1.2, onCheck: () => {}, onGoToMenu: () => {},
   }));
-  fireEvent.click(screen.getByRole("button", { name: "Ocultar tachados" }));
-  assert.ok(screen.getByText(/¡Todo tachado!/));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar comprados" }));
+  assert.ok(screen.getByText(/¡Todo comprado!/));
   assert.equal(screen.getByRole("progressbar", { name: "Progreso de la compra" }) !== null, true);
   view.rerender(React.createElement(ShoppingPanel, {
     data: { ...data, confirmed: false, shopping: [] }, stale: false, dirty: false, total: 0, onCheck: () => {}, onGoToMenu: () => {},
