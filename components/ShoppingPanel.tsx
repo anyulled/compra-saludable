@@ -144,6 +144,10 @@ function ShoppingRows({ items, recipeMap, onCheck }: {
   );
 }
 
+function pendingFirst(items: ShoppingItem[]) {
+  return [...items.filter((item) => !item.checked), ...items.filter((item) => item.checked)];
+}
+
 function AisleGroups({ items, recipeMap, onCheck }: {
   items: ShoppingItem[];
   recipeMap: Map<string, string[]>;
@@ -158,7 +162,7 @@ function AisleGroups({ items, recipeMap, onCheck }: {
             <span>{aisle}</span>
             <Badge variant="secondary">{aisleItems.length}</Badge>
           </h2>
-          <ShoppingRows items={aisleItems} recipeMap={recipeMap} onCheck={onCheck} />
+          <ShoppingRows items={pendingFirst(aisleItems)} recipeMap={recipeMap} onCheck={onCheck} />
         </section>
       ))}
     </>
@@ -231,7 +235,7 @@ function ShoppingToolbar({
 }) {
   return (
     <div className="toolbar">
-      <span>{checkedCount} de {itemCount} tachados · Faltan {formatEur(remainingTotal)}</span>
+      <span>{checkedCount} de {itemCount} comprados · Faltan {formatEur(remainingTotal)}</span>
       <div className="toolbar-actions">
         <strong>Total: {formatEur(total)}</strong>
         <UncheckAllControl checkedCount={checkedCount} onUncheckAll={onUncheckAll} />
@@ -242,7 +246,7 @@ function ShoppingToolbar({
           onClick={onToggleHide}
         >
           {hideChecked ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
-          {hideChecked ? "Mostrar todos" : "Ocultar tachados"}
+          {hideChecked ? "Mostrar todos" : "Ocultar comprados"}
         </Button>
         <Button variant="secondary" size="sm" disabled={pendingCount === 0} onClick={onCopy}>
           {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
@@ -331,7 +335,7 @@ function ShoppingListContent({
   if (hideChecked && visibleItems.length === 0 && hasItems) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <p className="help m-0">¡Todo tachado! Ya tenéis toda la compra.</p>
+        <p className="help m-0">¡Todo comprado! Ya tenéis toda la compra.</p>
         <Button type="button" size="sm" variant="secondary" onClick={onShowAll}>
           Mostrar todos
         </Button>
@@ -374,7 +378,7 @@ function ShoppingUndoInline({
       onFocus={() => onPauseChange(true)}
       onBlur={() => onPauseChange(false)}
     >
-      <AlertDescription>Artículo tachado.</AlertDescription>
+      <AlertDescription>Artículo marcado como comprado.</AlertDescription>
       <div className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground tabular-nums" aria-hidden="true">
           {`${undoSeconds} s`}
@@ -481,10 +485,10 @@ function ShoppingMobileBar({
       />
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <span className="block text-xs font-semibold tabular-nums text-foreground">
+          <span className="block text-sm font-semibold tabular-nums text-foreground">
             {`${pendingCount} pendientes · ${formatEur(remainingTotal)}`}
           </span>
-          <span className="block text-[11px] tabular-nums text-muted-foreground">
+          <span className="block text-xs tabular-nums text-muted-foreground">
             {`Total ${formatEur(total)}`}
           </span>
         </div>
@@ -641,7 +645,7 @@ function ShoppingBody({
         />
       </div>
       <span className="sr-only" role="status" aria-live="polite">
-        {copied ? "Lista copiada al portapapeles." : showUndoHidden ? "Artículo tachado. Disponible opción para deshacer." : ""}
+        {copied ? "Lista copiada al portapapeles." : showUndoHidden ? "Artículo marcado como comprado. Disponible opción para deshacer." : ""}
       </span>
       {copyError && (
         <Alert variant="destructive" role="alert" className="mb-3 max-[650px]:hidden">
@@ -657,7 +661,7 @@ function ShoppingBody({
         onPauseChange={setUndoPaused}
       />
       <div className="mb-1 hidden items-center justify-between text-xs text-muted-foreground tabular-nums max-[650px]:flex">
-        <span>{`${checkedCount} de ${data.shopping.length} tachados`}</span>
+        <span>{`${checkedCount} de ${data.shopping.length} comprados`}</span>
         <span>{`${progressPct} %`}</span>
       </div>
       <Progress value={progressPct} aria-label="Progreso de la compra" className="my-3" />

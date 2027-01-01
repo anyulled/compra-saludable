@@ -107,7 +107,7 @@ export default function OptimizationSettings({
         <CardTitle className="text-lg">Preferencias del plan</CardTitle>
         {confirmingReset ? (
           <span className="confirm-inline">
-            <span>¿Restablecer?</span>
+            <span>¿Restablecer todas las preferencias?</span>
             <Button variant="destructiveOutline" size="sm" onClick={resetAll}>
               Sí, restablecer
             </Button>

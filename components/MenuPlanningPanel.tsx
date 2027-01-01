@@ -424,7 +424,7 @@ function AdvancedSettingsDisclosure({
     >
       <summary>
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span>Ajustes avanzados y comparador de precios</span>
+          <span>Más opciones del plan</span>
           {activeLimits > 0 && (
             <Badge variant="secondary">
               {pluralEs(activeLimits, "límite activo", "límites activos")}

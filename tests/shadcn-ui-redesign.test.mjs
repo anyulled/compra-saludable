@@ -143,7 +143,7 @@ test("ShoppingPanel groups by aisle, warns on unlinked ingredients, undoes hideC
   fireEvent.click(screen.getByRole("button", { name: "Revisar en Recetas" }));
   assert.equal(wentToRecipes, 1);
 
-  fireEvent.click(screen.getByRole("button", { name: "Ocultar tachados" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar comprados" }));
   const tomatoRow = screen.getByText("Tomate pera").closest("label");
   fireEvent.click(within(tomatoRow).getByRole("checkbox"));
   assert.deepEqual(checks[0], ["s1", true]);
@@ -350,10 +350,10 @@ test("ShoppingPanel supports LIFO multi-item undo when hideChecked is active", (
     });
   }
   render(React.createElement(Wrapper));
-  fireEvent.click(screen.getByRole("button", { name: "Ocultar tachados" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar comprados" }));
   fireEvent.click(within(screen.getByText("Tomate pera").closest("label")).getByRole("checkbox"));
   fireEvent.click(within(screen.getByText("Pollo pechuga").closest("label")).getByRole("checkbox"));
-  assert.ok(screen.getByText(/¡Todo tachado!/));
+  assert.ok(screen.getByText(/¡Todo comprado!/));
   fireEvent.click(screen.getAllByRole("button", { name: "Deshacer" })[0]);
   assert.ok(screen.getByText("Pollo pechuga"));
   fireEvent.click(screen.getAllByRole("button", { name: "Deshacer" })[0]);

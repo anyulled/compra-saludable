@@ -239,8 +239,8 @@ test("ShoppingPanel empty states, ProductsPanel size validation, and Library edi
   const view = render(React.createElement(ShoppingPanel, {
     data, stale: false, dirty: false, total: 1.2, onCheck: () => {}, onGoToMenu: () => {},
   }));
-  fireEvent.click(screen.getByRole("button", { name: "Ocultar tachados" }));
-  assert.ok(screen.getByText(/¡Todo tachado!/));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar comprados" }));
+  assert.ok(screen.getByText(/¡Todo comprado!/));
   assert.equal(screen.getByRole("progressbar", { name: "Progreso de la compra" }) !== null, true);
   view.rerender(React.createElement(ShoppingPanel, {
     data: { ...data, confirmed: false, shopping: [] }, stale: false, dirty: false, total: 0, onCheck: () => {}, onGoToMenu: () => {},

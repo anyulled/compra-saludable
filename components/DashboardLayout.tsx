@@ -7,7 +7,6 @@ import {
   Leaf,
   ShoppingBasket,
   SlidersHorizontal,
-  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "./ui/badge";
@@ -67,7 +66,6 @@ function NavButtons({ items, activeNav, onTabChange }: {
               <Badge
                 variant={active ? "default" : "secondary"}
                 className="nav-count"
-                title={String(item.count)}
               >
                 {item.count > 99 ? "99+" : item.count}
                 {item.countSuffix && <span className="sr-only"> {item.countSuffix}</span>}
@@ -269,8 +267,6 @@ export default function DashboardLayout({
           <nav aria-label="Navegación principal">
             <NavButtons items={navItems} activeNav={activeNav} onTabChange={onTabChange} />
           </nav>
-          <div className="side-note"><span className="side-spark"><Sparkles size={17} /></span><strong>Un poco de planificación,</strong><p>mucho más tiempo para disfrutar.</p></div>
-          <div className="side-bottom">HECHO PARA VUESTRA MESA <Leaf size={16} aria-hidden="true" /></div>
         </aside>
         <div className="main-column">
           <LayoutTopbar tab={tab} email={email} isSaving={storageStatus === "saving"} downloadCurrent={downloadCurrent} />
